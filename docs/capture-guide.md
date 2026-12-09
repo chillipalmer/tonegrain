@@ -12,11 +12,36 @@ The aim of the first dataset is to answer one question cleanly: **does a linear 
 
 The filter learns everything that differs between the pickup and the mic signal, **including the room**. A room learned into a profile follows you to every venue and usually sounds wrong there.
 
-- **Default:** a close microphone (about 15 to 30 cm) in the deadest space you have. A heavily furnished room, a vocal booth, or a corner treated with duvets or absorbent panels all work. A small, bare, reflective room is the worst case.
+- **Default:** a close microphone (about 15 to 30 cm) in the deadest space you have. A heavily furnished room, a vocal booth, or a space walled in with duvets or absorbent panels all work (see the checklist below). A small, bare, reflective room is the worst case.
 - A good starting position on a steel or nylon-string guitar is about 20 cm from the body, aimed where the neck meets the body (around the 12th to 14th fret). It should be on-axis, not aimed straight into the soundhole, which gives boomy, unrepresentative low end. Write down the distance, angle and target point exactly.
 - Use a small-diaphragm condenser or another mic with a smooth, known on-axis response. Turn off any low-cut on the mic unless you plan to keep it for every capture.
 - If you later want room character, capture it as a **separate profile** rather than letting it into the base profile.
 - Keep yourself still relative to the mic. Mark the floor and the chair position. Movement changes the comb filtering between direct sound and reflections, and the model reads that as noise.
+
+### Making a dead space in an untreated room
+
+Most home rooms are untreated, and an untreated room is the biggest risk to a good profile. You can get most of the way with things you already own. The aim is to make the microphone hear the instrument far more than the room.
+
+- [ ] **Mic close: 20 to 30 cm.** Every halving of distance roughly doubles the direct sound relative to the room. Closer than about 15 cm exaggerates whichever part of the body the mic is aimed at.
+- [ ] **Absorb the early reflections behind and beside you.** Hang or prop duvets, a mattress stood on its side, or heavy blankets about 0.5 to 1 m behind and to both sides of where you sit. Playing in front of an open wardrobe full of clothes works well. Put something soft on the floor between you and the mic (a rug or folded duvet).
+- [ ] **Treat the space behind the mic too.** Sound bounces off the wall the mic faces and comes straight back into it. A duvet over a clothes horse or a door behind the mic helps.
+- [ ] **Keep away from walls and corners.** Sit at least 1 m from any wall, and never in a corner, where low frequencies build up the most. Don't sit exactly in the middle of the room either. About a third of the way in from a wall is a good starting point.
+- [ ] **Expect trouble below about 300 Hz.** Room modes (low-frequency resonances set by the room's dimensions) are the hardest problem. Soft furnishings barely touch them, and they land right on the body-resonance range the profile is trying to learn. Closer miking and keeping away from walls and corners are the main defences.
+- [ ] **Quiet the room.** Turn off fans, fridges and heaters you can hear, and close windows.
+
+**Quick room test before a full session.** Record two short paired takes (about a minute each) of the same varied material. Record one at your planned mic position and one with the mic moved about 15 cm sideways. Then:
+
+```bash
+tonegrain train --stereo test_A.wav --name roomtest --out data/derived/roomtest/A
+tonegrain evaluate data/derived/roomtest/A.tgp.json --stereo test_B.wav
+```
+
+- Check the training output for **low-coherence regions**, especially below 300 Hz. Wide low-coherence bands there mean the room is dominating.
+- In the evaluate output, the model should still **beat the fitted EQ baseline** on the moved-mic take. A score that falls apart when the mic moves only 15 cm means the profile has learned the room and the exact mic position, not the instrument. Add more absorption or move the setup, then test again.
+
+Beating the EQ on a take from the *same* position doesn't prove the room is fine, because the mic recording you're matching contains the same room. The moved-mic test is the one that shows it.
+
+**The gold standard** is a few hours in a treated room, such as a hired rehearsal or recording room with acoustic treatment. If your home results stay poor after the steps above, one short session there for the first dataset will tell you quickly whether the method or the room is the limit.
 
 ## 3. Interface and levels (48 kHz, 24-bit)
 
