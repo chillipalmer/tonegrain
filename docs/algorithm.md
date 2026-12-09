@@ -1,0 +1,74 @@
+# Algorithm
+
+The signal chain, the defaults it uses, and why. Every setting below is saved in the profile (`training.settings`) and can be reproduced with `train --config`.
+
+## 1. Load and check
+
+- Inputs are read as float64. Mismatched sample rates are an error unless you pass `--resample RATE`. The resampler is polyphase with a long Kaiser-windowed (β = 12) anti-aliasing filter.
+- Each take is checked for clipping (samples at or above 0.999 FS), level against its quietest 5% of 50 ms frames, dropouts (runs of digital silence longer than 1 ms inside the take), and 1/3-octave bands where the pickup's excitation is more than 50 dB below its strongest band.
+
+## 2. Alignment: bulk delay and polarity
+
+The mic lags the pickup by the acoustic travel time (about 2.9 ms per metre). That delay is not tone, so it is removed before modelling and recorded in the profile.
+
+- **Estimator:** Welch-averaged generalised cross-correlation with PHAT weighting, band-limited from 20 Hz to 0.45·fs. PHAT whitens the cross-spectrum, which gives a sharp peak even through a strongly resonant body path. Plain cross-correlation is available.
+- **Integer search** within ±30 ms (`--max-delay-ms`). Then **sub-sample refinement**: the band-limited correlation is evaluated directly on progressively finer grids around the peak, which is accurate to about 0.01 samples on synthetic data.
+- **Polarity** is the sign of the correlation peak. An inverted mic is corrected and flagged.
+- The mic is advanced by the fractional delay using a frequency-domain linear phase with zero padding, so nothing wraps around.
+
+The delay found is the delay of the dominant, whitened path. Any phase response left after removing it is treated as part of the tone (it matters for the `measured` phase mode).
+
+## 3. Transfer-function estimate
+
+With X the pickup and Y the aligned mic, Welch spectra use 32768-sample Hann segments (0.68 s, 1.5 Hz resolution at 48 kHz) with 50% overlap, averaged over all segments of all takes:
+
+    S_yx = E[Y·conj(X)],  S_xx = E[|X|²],  γ² = |S_yx|² / (S_xx·S_yy)
+    H = S_yx / (S_xx + λ(f))
+    λ(f) = λ_rel · mean(S_xx in band)  +  w_c · S_xx · (1 − γ²) / γ²
+
+- The long segment matters. A segment shorter than the body's ring-out biases the estimate and lowers coherence exactly at the resonances you want to capture. The first prototype used 8192 samples and lost 5 to 7 dB at synthetic body modes.
+- The **absolute floor** (`--reg`, default 1e-4, which is -40 dB) protects near-silent pickup bins.
+- The **coherence term** shrinks the estimate where the mic is poorly explained by the pickup. Low coherence comes from noise, room, movement or behaviour a fixed filter can't follow.
+- Shrinkage alone would carve notches, so the fine curve is then **cross-faded in dB towards a coherence-weighted 1-octave curve**. The fade runs from fully fine at γ² ≥ 0.7 to fully broad at γ² ≤ 0.3.
+
+## 4. Shaping the target response
+
+1. **Smoothing:** 1/24-octave in the power domain by default (`--smoothing`, 0 to disable). On real recordings some smoothing averages out note-to-note variation. On synthetic data it costs a little accuracy.
+2. **Band limits:** below `--fmin` (40 Hz) and above `--fmax` (18 kHz) the gain at the band edge is held, never extrapolated.
+3. **Reference level:** the power-mean gain weighted by pickup energy × coherence, from 40 Hz to 10 kHz. This is the gain the pickup's energy actually sees, so boost and cut limits are relative to the loudness-neutral level.
+4. **Gain limits:** at most +15 dB boost (`--max-boost`) and -48 dB cut (`--max-cut`) relative to the reference. Boost is the risky direction (noise and feedback), so it is the tighter limit.
+5. **Stage variant** (`--stage-variant`): boost between 80 and 250 Hz is capped at +3 dB over the reference (`--stage-max-boost`), with half-octave raised-cosine shoulders and light 1/24-octave smoothing to round the corners. Elsewhere the curve is unchanged.
+
+## 5. FIR design
+
+The target is interpolated onto a dense grid (at least 16× the filter length, and at least 65536 points) before design.
+
+| Mode | How | Latency | Use |
+|---|---|---|---|
+| `minimum` (default) | real-cepstrum minimum phase, truncation with a half-Hann fade over the last 25% | ~0 samples | live, and the < 3 ms goal |
+| `linear` | zero-phase magnitude, centred, Tukey(0.5) window, odd length | (taps − 1)/2 (42.7 ms at 4097 taps) | studio and offline only |
+| `measured` | smoothed measured phase where coherence is high, minimum phase elsewhere, pre-delay to hold pre-ringing | `--pre-delay` (64 samples) | research comparison |
+
+**Filter length is not latency.** A 4096-tap minimum-phase filter has essentially zero algorithmic delay; length costs only compute and memory. Every profile records a **length sweep** (128 to 4096 taps) with magnitude error and energy centroid, so the shortest acceptable length for a hardware target can be read off rather than guessed. On the synthetic guitar, 4096 taps fits within 0.8 dB RMS, while 1024 taps is about 3 dB RMS because a 21 ms filter can't hold a 100 Hz body mode.
+
+**Normalisation:** by default the filter is scaled so the processed training pickup has the same RMS as the unprocessed pickup (`--normalisation pickup_rms`). That makes profile switching level-safe. The gain applied is recorded. `none` keeps the raw mic-to-pickup gain ratio, which depends on preamp settings.
+
+**Rate conversion of a profile** (for `--rate` on export, or `--resample-profile`) does not resample the taps, because time-domain resampling of a minimum-phase filter clips the resampler's pre-ringing and loses top-end gain. Instead the filter's exact complex response is evaluated on the new rate's frequency grid and a fresh FIR of the same duration is designed from it in the same phase mode. The response is preserved to within 0.1 dB.
+
+## 6. Fitted EQ baseline
+
+The comparison baseline is a 31-band, 1/3-octave graphic EQ (25 Hz to 20 kHz). Its gains are the mic-to-pickup band-energy ratios from the same training takes, limited to ±15 dB around their median. It is realised as a minimum-phase FIR that interpolates smoothly between band centres, and normalised the same way as the model. This is an idealised, well-tuned EQ. A real one would do slightly worse, so the comparison is conservative.
+
+## 7. Rendering
+
+`apply` convolves in float64 using one of three methods:
+
+- `fft`: overlap-add FFT (fastest offline);
+- `direct`: time-domain reference;
+- `partitioned`: uniformly partitioned overlap-save with a frequency-domain delay line and power-of-two blocks. This is how a real-time engine processes audio, and it is kept as the reference for later ports.
+
+All three agree to within 1e-10. `bench` reports their real-time factor. In the partitioned engine the block size, not the filter length, sets the buffering latency.
+
+## Alternatives not yet compared
+
+The brief also calls for least-squares FIR fitting (time-domain Wiener and LMS) and alternative regularisation schemes. They are Phase 2 items. They belong in the evaluation harness so they can be compared on the same held-out takes.
