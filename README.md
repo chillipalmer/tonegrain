@@ -68,6 +68,19 @@ A profile **passes** a held-out take when the model's LSD is at least `--min-imp
 - **Boost limit** of +15 dB, plus coherence-aware regularisation, so the filter never chases noise in bands the pickup barely captures.
 - **Normalisation.** Profiles are scaled so the processed signal is as loud as the unprocessed pickup, which makes switching profiles on stage safe.
 
+## Voicing: quack cut and air
+
+`apply`, `export-ir` and `evaluate` take two optional, independent taste controls on top of a profile:
+
+- `--quack-cut [DB]` is a broad bell cut (about 1.6 octaves wide) of the nasal upper mids typical of under-saddle piezo pickups. A bare flag means 4 dB. `--quack-hz` moves the centre (default 1000 Hz). Small, high-tuned instruments may want it higher.
+- `--air [DB]` is a gentle high shelf for the open top end a microphone hears and a piezo misses. A bare flag means 4 dB, and it reaches half its gain at `--air-hz` (default 8000 Hz).
+
+Both are capped at 12 dB. The filter is redesigned in its own phase mode, so a minimum-phase profile stays live-safe. The settings are recorded in the export sidecar and the evaluation report. They move the sound away from a strict mic match on purpose, so expect the score to change either way.
+
+```
+tonegrain export-ir data/derived/take3.tgp.json data/derived/take3-voiced.wav --quack-cut 3 --air 4
+```
+
 ## Repository layout
 
 ```
@@ -76,6 +89,7 @@ src/tonegrain/
   align.py      fractional bulk delay and polarity (GCC-PHAT + sub-sample refinement)
   estimate.py   Welch cross-spectra, regularised H = S_yx / (S_xx + lambda), coherence, smoothing, limits, stage cap
   fir.py        minimum / linear / measured-phase FIR design, length sweep, rate conversion
+  voicing.py    optional quack-cut and air controls applied on top of a profile
   baseline.py   fitted 1/3-octave graphic-EQ baseline
   render.py     direct, FFT and uniformly partitioned convolution; benchmark
   metrics.py    LSD, long-term spectral error, aligned SNR, transient correlation, filter stats

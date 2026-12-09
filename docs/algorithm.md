@@ -58,6 +58,13 @@ The target is interpolated onto a dense grid (at least 16× the filter length, a
 
 **Rate conversion of a profile** (for `--rate` on export, or `--resample-profile`) does not resample the taps, because time-domain resampling of a minimum-phase filter clips the resampler's pre-ringing and loses top-end gain. Instead the filter's exact complex response is evaluated on the new rate's frequency grid and a fresh FIR of the same duration is designed from it in the same phase mode. The response is preserved to within 0.1 dB.
 
+**Voicing** (`--quack-cut`, `--air`) uses the same redesign path. The filter's response is evaluated on a dense grid. A zero-phase gain curve is added to the magnitude, and a new FIR of the same length and phase mode is designed from it:
+
+- quack cut: `-A * exp(-0.5 * (log2(f / fc) / 0.68)^2)`, about half depth one octave either side of `fc`;
+- air: `+A * 0.5 * (1 + tanh(log2(f / fc) / 0.5))`, half gain at `fc`, rising over about two octaves.
+
+The two curves add independently. In `evaluate` the voicing is applied to the model only, so the fitted EQ stays a plain baseline.
+
 ## 6. Fitted EQ baseline
 
 The comparison baseline is a 31-band, 1/3-octave graphic EQ (25 Hz to 20 kHz). Its gains are the mic-to-pickup band-energy ratios from the same training takes, limited to ±15 dB around their median. It is realised as a minimum-phase FIR that interpolates smoothly between band centres, and normalised the same way as the model. This is an idealised, well-tuned EQ. A real one would do slightly worse, so the comparison is conservative.

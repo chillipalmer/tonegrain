@@ -165,7 +165,19 @@ def resample_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
     (when upsampling) the gain at the old band edge is held.
     Returns (taps, latency in samples at the new rate).
     """
-    if sr_in == sr_out:
+    return reshape_fir(h, sr_in, sr_out, phase, latency_samples)
+
+
+def reshape_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
+                latency_samples: float = 0.0, adjust_db=None) -> tuple[np.ndarray, float]:
+    """Redesign a filter, optionally at a new rate and with a magnitude adjustment.
+
+    ``adjust_db`` is a callable mapping frequency in Hz to a gain change in dB
+    (zero-phase); it is added to the filter's magnitude before a fresh FIR of the
+    same duration and phase mode is designed. With no rate change and no
+    adjustment the taps are returned unchanged.
+    """
+    if sr_in == sr_out and adjust_db is None:
         return h.copy(), float(latency_samples)
     ratio = sr_out / sr_in
     taps = int(round(len(h) * ratio))
@@ -174,8 +186,10 @@ def resample_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
     f_eval = np.minimum(f_new, 0.999 * sr_in / 2)
     _, resp = signal.freqz(h, worN=f_eval, fs=sr_in)
     mag_db = 20 * np.log10(np.abs(resp) + 1e-12)
+    if adjust_db is not None:
+        mag_db = mag_db + np.asarray(adjust_db(f_new), dtype=np.float64)
     ph = np.unwrap(np.angle(resp * np.exp(2j * np.pi * f_eval * latency_samples / sr_in)))
-    target = DesignResponse(f_new, mag_db, ph, np.ones_like(f_new), 0.0, "resampled", int(sr_out))
+    target = DesignResponse(f_new, mag_db, ph, np.ones_like(f_new), 0.0, "redesigned", int(sr_out))
     pre = int(round(latency_samples * ratio))
     r = design_fir(target, FirSettings(taps=taps, phase=phase, pre_delay=pre if phase == "measured" else 64,
                                        fade_fraction=0.05))

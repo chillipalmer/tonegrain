@@ -17,6 +17,7 @@ from .audio import (STANDARD_RATE, Signal, excitation_coverage, format_warnings,
 from .baseline import design_graphic_eq
 from .estimate import (EstimateSettings, SpectralAccumulator, design_response, estimate_transfer,
                        unreliable_regions)
+from .voicing import Voicing, apply_voicing
 from .fir import FirSettings, design_fir, energy_centroid_samples, length_sweep, reconstruction_error_db, resample_fir
 from .metrics import BAND_RANGE_DB, compare, filter_stats, rms
 from .profile import Profile
@@ -189,9 +190,22 @@ def train(takes: list[Take], settings: TrainSettings, name: str, metadata: dict 
     return profiles
 
 
-def profile_at_rate(profile: Profile, sample_rate: int,
-                    allow_resample: bool) -> tuple[np.ndarray, np.ndarray | None, float]:
-    """Return (filter, baseline filter, latency in samples) at ``sample_rate``."""
+def profile_at_rate(profile: Profile, sample_rate: int, allow_resample: bool,
+                    voicing: Voicing | None = None) -> tuple[np.ndarray, np.ndarray | None, float]:
+    """Return (filter, baseline filter, latency in samples) at ``sample_rate``.
+
+    ``voicing`` (quack cut / air) is applied to both the model and the baseline.
+    """
+    h, b, lat = _profile_at_rate(profile, sample_rate, allow_resample)
+    if voicing is not None and voicing.active:
+        h, lat = apply_voicing(h, sample_rate, profile.phase, lat, voicing)
+        if b is not None:
+            b, _ = apply_voicing(b, sample_rate, "minimum", 0.0, voicing)
+    return h, b, lat
+
+
+def _profile_at_rate(profile: Profile, sample_rate: int,
+                     allow_resample: bool) -> tuple[np.ndarray, np.ndarray | None, float]:
     if profile.sample_rate == sample_rate:
         return profile.h, profile.baseline_h, profile.latency_samples
     if not allow_resample:
@@ -206,8 +220,9 @@ def profile_at_rate(profile: Profile, sample_rate: int,
 
 def apply_profile(x: np.ndarray, sample_rate: int, profile: Profile, method: str = "fft",
                   compensate_latency: bool = False, mix: float = 1.0, trim_db: float = 0.0,
-                  allow_resample: bool = False, use_baseline: bool = False) -> np.ndarray:
-    h, b, lat = profile_at_rate(profile, sample_rate, allow_resample)
+                  allow_resample: bool = False, use_baseline: bool = False,
+                  voicing: Voicing | None = None) -> np.ndarray:
+    h, b, lat = profile_at_rate(profile, sample_rate, allow_resample, voicing)
     if use_baseline:
         if b is None:
             raise ValueError("profile has no baseline EQ")
@@ -222,7 +237,8 @@ def apply_profile(x: np.ndarray, sample_rate: int, profile: Profile, method: str
 
 
 def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allow_resample: bool = False,
-             max_delay_ms: float = 30.0, band_range_db: float = BAND_RANGE_DB) -> dict:
+             max_delay_ms: float = 30.0, band_range_db: float = BAND_RANGE_DB,
+             voicing: Voicing | None = None) -> dict:
     """Compare raw pickup, fitted EQ baseline and model against a held-out microphone take."""
     sr = take.pickup.sample_rate
     x = take.pickup.data
@@ -231,6 +247,8 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
     n = min(len(x), len(mic))
     x, mic = x[:n], mic[:n]
     h, b, lat = profile_at_rate(profile, sr, allow_resample)
+    if voicing is not None and voicing.active:  # voiced model only; baseline stays the plain fitted EQ
+        h, lat = apply_voicing(h, sr, profile.phase, lat, voicing)
     candidates = {"raw_pickup": x, "model": convolve(x, h)}
     if b is not None:
         candidates["eq_baseline"] = convolve(x, b)
@@ -242,7 +260,8 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
                     "duration_s": round(n / sr, 3), "alignment": al.to_dict()},
         "results": results,
         "filter": {**filter_stats(h, sr), "latency_ms": round(1000 * lat / sr, 3),
-                   "taps": len(h), "phase": profile.phase},
+                   "taps": len(h), "phase": profile.phase,
+                   **({"voicing": voicing.to_dict()} if voicing is not None and voicing.active else {})},
     }
     m = results["model"]["lsd_db"]
     verdict = {"metric": "lsd_db", "min_improvement_db": min_improvement_db, "band_range_db": band_range_db,
