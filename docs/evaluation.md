@@ -50,9 +50,18 @@ These figures come from the built-in synthetic guitar (`tonegrain synth`, seed 1
 |---|---|---|---|
 | raw pickup | 16.18 | 16.10 | 0.605 |
 | fitted EQ | 8.76 | 8.72 | 0.748 |
-| model (studio) | 1.61 | 1.60 | 0.856 |
+| model (studio) | 1.34 | 0.99 | 0.873 |
 
-On the synthetic data the stage variant gives up some accuracy (LSD 4.0) by design, and still clears the EQ baseline. With a known pickup-to-mic filter, the model reaches under 1 dB LSD on held-out data (see `tests/test_pipeline.py::test_known_fir_heldout_is_close`).
+On the synthetic data the stage variant gives up some accuracy (LSD 3.8) by design, and still clears the EQ baseline. With a known pickup-to-mic filter, the model reaches under 1 dB LSD on held-out data (see `tests/test_pipeline.py::test_known_fir_heldout_is_close`).
+
+## First real-capture findings
+
+These come from the first real paired takes: one instrument, one pickup, an untreated room, and two mic distances.
+
+- Pickup/mic coherence was high only around 300 to 600 Hz (about 0.9) and low elsewhere: 0.3 to 0.5 at 1 to 2 kHz and 0.1 to 0.3 above 3 kHz. It did not change with analysis window length, so it is not a clock or reverb-tail artefact. The pickup and mic hear genuinely different things there.
+- After the low-coherence magnitude fix, the model beat the raw pickup by about 4 dB LSD. It matched the long-term tone better than the fitted EQ (LTAS error 1.6 to 2.2 dB against 3.0 to 3.7 dB). On frame-wise LSD it was only 0.2 to 0.3 dB ahead, which is below the 0.5 dB pass margin.
+- Frame-wise LSD of about 5 to 6 dB for both the EQ and the model is dominated by note-to-note variation that no fixed filter can follow.
+- Coarser smoothing (1/12 to 1/3 octave) did not help.
 
 ## Not yet covered (Phase 2 and later)
 

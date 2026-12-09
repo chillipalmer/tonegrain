@@ -28,14 +28,15 @@ With X the pickup and Y the aligned mic, Welch spectra use 32768-sample Hann seg
 
 - The long segment matters. A segment shorter than the body's ring-out biases the estimate and lowers coherence exactly at the resonances you want to capture. The first prototype used 8192 samples and lost 5 to 7 dB at synthetic body modes.
 - The **absolute floor** (`--reg`, default 1e-4, which is -40 dB) protects near-silent pickup bins.
-- The **coherence term** shrinks the estimate where the mic is poorly explained by the pickup. Low coherence comes from noise, room, movement or behaviour a fixed filter can't follow.
-- Shrinkage alone would carve notches, so the fine curve is then **cross-faded in dB towards a coherence-weighted 1-octave curve**. The fade runs from fully fine at γ² ≥ 0.7 to fully broad at γ² ≤ 0.3.
+- The **coherence term** shrinks the complex estimate where the mic is poorly explained by the pickup. Low coherence comes from noise, room, movement or behaviour a fixed filter can't follow. This shrunk estimate is used only for the measured phase.
+- **Magnitude is not shrunk.** Where coherence is low the microphone still hears the energy, and a listener hears it as tone. It just isn't linearly predictable from the pickup. So the magnitude target is cross-faded in dB, by coherence (smoothed over 1/12 octave), between the fine linear estimate |S_yx| / (S_xx + floor) and the 1/3-octave energy ratio sqrt(S_yy / S_xx). The fade runs from fully fine at γ² ≥ 0.7 to fully energy ratio at γ² ≤ 0.3. In low-coherence bands the model therefore behaves like a well-fitted EQ instead of cutting.
+- Why this matters: on the first real capture, pickup/mic coherence was only 0.1 to 0.3 above 2 kHz. Shrinking the magnitude there cut the treble by 10 dB or more, and the profile scored worse than the raw pickup.
 
 ## 4. Shaping the target response
 
 1. **Smoothing:** 1/24-octave in the power domain by default (`--smoothing`, 0 to disable). On real recordings some smoothing averages out note-to-note variation. On synthetic data it costs a little accuracy.
 2. **Band limits:** below `--fmin` (40 Hz) and above `--fmax` (18 kHz) the gain at the band edge is held, never extrapolated.
-3. **Reference level:** the power-mean gain weighted by pickup energy × coherence, from 40 Hz to 10 kHz. This is the gain the pickup's energy actually sees, so boost and cut limits are relative to the loudness-neutral level.
+3. **Reference level:** the power-mean gain weighted by pickup energy, from 40 Hz to 10 kHz. This is the gain the pickup's energy actually sees, so boost and cut limits are relative to the loudness-neutral level.
 4. **Gain limits:** at most +15 dB boost (`--max-boost`) and -48 dB cut (`--max-cut`) relative to the reference. Boost is the risky direction (noise and feedback), so it is the tighter limit.
 5. **Stage variant** (`--stage-variant`): boost between 80 and 250 Hz is capped at +3 dB over the reference (`--stage-max-boost`), with half-octave raised-cosine shoulders and light 1/24-octave smoothing to round the corners. Elsewhere the curve is unchanged.
 
