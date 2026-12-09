@@ -70,7 +70,7 @@ def cmd_train(args) -> int:
     overrides = [
         (e, "nperseg", args.nperseg), (e, "smoothing_octaves", args.smoothing),
         (e, "lambda_rel", args.reg), (e, "max_boost_db", args.max_boost), (e, "max_cut_db", args.max_cut),
-        (e, "fmin_hz", args.fmin), (e, "fmax_hz", args.fmax), (e, "stage_max_boost_db", args.stage_max_boost),
+        (e, "fmin_hz", args.fmin), (e, "lowcut_hz", args.low_cut), (e, "fmax_hz", args.fmax), (e, "stage_max_boost_db", args.stage_max_boost),
         (f, "taps", args.taps), (f, "phase", args.phase), (f, "pre_delay", args.pre_delay),
         (settings, "normalisation", args.normalisation), (settings, "max_delay_ms", args.max_delay_ms),
     ]
@@ -197,7 +197,7 @@ def cmd_evaluate(args) -> int:
     takes = _load_takes(args)
     reports = []
     for t in takes:
-        r = evaluate(prof, t, args.min_improvement, args.resample_profile)
+        r = evaluate(prof, t, args.min_improvement, args.resample_profile, band_range_db=args.band_range)
         if args.audition_dir:
             d = Path(args.audition_dir)
             if len(takes) > 1:
@@ -318,6 +318,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-cut", type=float, help="maximum cut in dB below the reference level (48)")
     p.add_argument("--fmin", type=float, help="hold gain below this frequency (40 Hz)")
     p.add_argument("--fmax", type=float, help="hold gain above this frequency (18000 Hz)")
+    p.add_argument("--low-cut", type=float, metavar="HZ",
+                   help="build a 12 dB/octave low-cut into the profile, set below the instrument's lowest "
+                        "note (e.g. 70 for guitar, 150 for small high-tuned instruments); off by default")
     p.add_argument("--max-delay-ms", type=float, help="alignment search range (30 ms)")
     p.add_argument("--normalisation", choices=("pickup_rms", "none"),
                    help="pickup_rms (default): output as loud as the pickup; none: raw mic/pickup gain ratio")
@@ -352,6 +355,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_take_args(p, True)
     p.add_argument("--min-improvement", type=float, default=0.5,
                    help="LSD margin in dB the model must beat the fitted EQ by to PASS (default 0.5)")
+    p.add_argument("--band-range", type=float, default=30.0, metavar="DB",
+                   help="score only bands within this many dB of the mic's strongest band (default 30)")
     p.add_argument("--report", help="write the full JSON report here")
     p.add_argument("--audition-dir", help="write randomised, loudness-matched blind A/B clips here")
     p.add_argument("--audition-seconds", type=float, default=20.0, help="clip length (0 = whole take)")

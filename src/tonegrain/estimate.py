@@ -57,6 +57,9 @@ class EstimateSettings:
     # reference level = pickup-energy-weighted mean gain in this band (the loudness-neutral gain)
     reference_band_hz: tuple[float, float] = (40.0, 10000.0)
     # stage variant: limit boost in the feedback-prone low-mid region
+    # optional low-cut (2nd-order high-pass shape) built into the profile; None disables.
+    # Set it below the instrument's lowest note so pickup rumble and handling noise are removed.
+    lowcut_hz: float | None = None
     stage_band_hz: tuple[float, float] = (80.0, 250.0)
     stage_max_boost_db: float = 3.0
 
@@ -234,6 +237,12 @@ def design_response(est: TransferEstimate, settings: EstimateSettings, variant: 
         notes.append(f"boost limited to +{settings.max_boost_db:g} dB in "
                      f"{100 * np.mean(mag_db > hi_lim):.1f}% of bins")
     mag_db = np.clip(mag_db, lo_lim, hi_lim)
+
+    if settings.lowcut_hz:
+        fc = float(settings.lowcut_hz)
+        r = (np.maximum(f, 1e-3) / fc) ** 2
+        mag_db = mag_db + 10 * np.log10(r**2 / (1 + r**2))  # Butterworth 2nd-order magnitude
+        notes.append(f"low-cut at {fc:g} Hz (12 dB/octave)")
 
     if variant == "stage":
         t = _log_taper(f, *settings.stage_band_hz)

@@ -7,7 +7,9 @@ the held-out microphone recording, after loudness matching. Each frame's
 spectrum is summarised in 1/6-octave bands from 50 Hz to 16 kHz (finer than
 the 1/3-octave EQ baseline so the metric can see resonances, coarse enough to
 ignore noise between harmonics). Only active frames (within 50 dB of the
-loudest frame) count. Lower is better.
+loudest frame) count, and only bands where the microphone has long-term content
+(within 30 dB of its strongest band, ``BAND_RANGE_DB``), so a small instrument is not scored on
+the noise floor below its range. Lower is better.
 
 The model "passes" a held-out take when its LSD beats the fitted graphic EQ
 by at least the configured margin and also beats the raw pickup. The default
@@ -58,10 +60,25 @@ def banded_stft_db(x: np.ndarray, sample_rate: int, nfft: int = 8192, hop: int =
     return 10 * np.log10(_band_matrix(nfft, sample_rate) @ p + 1e-20)  # (bands, frames)
 
 
+#: Bands whose long-term level in the reference is further than this below its strongest band
+#: carry little instrument content (e.g. room rumble below a small instrument's range) and are
+#: not scored. 30 dB is an initial hypothesis; with 50 dB, near-silent bands under a
+#: high-tuned instrument's range dominated the score on the first real captures.
+BAND_RANGE_DB = 30.0
+
+
+def content_bands(r_db: np.ndarray, range_db: float = BAND_RANGE_DB) -> np.ndarray:
+    """Mask of bands where the reference has meaningful long-term content."""
+    lt = 10 * np.log10(np.mean(10 ** (r_db / 10), axis=1) + 1e-30)
+    return lt > lt.max() - range_db
+
+
 def log_spectral_distance(est: np.ndarray, ref: np.ndarray, sample_rate: int,
-                          active_range_db: float = 50.0) -> float:
+                          active_range_db: float = 50.0, band_range_db: float = BAND_RANGE_DB) -> float:
     n = min(len(est), len(ref))
     e, r = banded_stft_db(est[:n], sample_rate), banded_stft_db(ref[:n], sample_rate)
+    bands = content_bands(r, band_range_db)
+    e, r = e[bands], r[bands]
     frame_level = 10 * np.log10(np.mean(10 ** (r / 10), axis=0) + 1e-30)
     active = frame_level > frame_level.max() - active_range_db
     if not active.any():
@@ -70,13 +87,15 @@ def log_spectral_distance(est: np.ndarray, ref: np.ndarray, sample_rate: int,
     return float(np.mean(d))
 
 
-def long_term_spectral_error(est: np.ndarray, ref: np.ndarray, sample_rate: int) -> float:
+def long_term_spectral_error(est: np.ndarray, ref: np.ndarray, sample_rate: int,
+                             band_range_db: float = BAND_RANGE_DB) -> float:
     """RMS dB difference of long-term average spectra in 1/6-octave bands."""
     n = min(len(est), len(ref))
     e = banded_stft_db(est[:n], sample_rate)
     r = banded_stft_db(ref[:n], sample_rate)
-    le = 10 * np.log10(np.mean(10 ** (e / 10), axis=1))
-    lr = 10 * np.log10(np.mean(10 ** (r / 10), axis=1))
+    bands = content_bands(r, band_range_db)
+    le = 10 * np.log10(np.mean(10 ** (e[bands] / 10), axis=1))
+    lr = 10 * np.log10(np.mean(10 ** (r[bands] / 10), axis=1))
     return float(np.sqrt(np.mean((le - lr) ** 2)))
 
 
@@ -114,12 +133,13 @@ def filter_stats(h: np.ndarray, sample_rate: int) -> dict:
     }
 
 
-def compare(candidate: np.ndarray, mic: np.ndarray, sample_rate: int) -> dict:
+def compare(candidate: np.ndarray, mic: np.ndarray, sample_rate: int,
+            band_range_db: float = BAND_RANGE_DB) -> dict:
     """All metrics for one loudness-matched candidate against the microphone."""
     c, trim = level_match(candidate, mic, sample_rate)
     return {
-        "lsd_db": round(log_spectral_distance(c, mic, sample_rate), 3),
-        "ltas_error_db": round(long_term_spectral_error(c, mic, sample_rate), 3),
+        "lsd_db": round(log_spectral_distance(c, mic, sample_rate, band_range_db=band_range_db), 3),
+        "ltas_error_db": round(long_term_spectral_error(c, mic, sample_rate, band_range_db), 3),
         "aligned_snr_db": round(aligned_snr_db(c, mic, sample_rate), 3),
         "transient_corr": round(transient_correlation(c, mic, sample_rate), 4),
         "level_match_db": round(trim, 3),

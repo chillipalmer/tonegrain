@@ -18,7 +18,7 @@ from .baseline import design_graphic_eq
 from .estimate import (EstimateSettings, SpectralAccumulator, design_response, estimate_transfer,
                        unreliable_regions)
 from .fir import FirSettings, design_fir, energy_centroid_samples, length_sweep, reconstruction_error_db, resample_fir
-from .metrics import compare, filter_stats, rms
+from .metrics import BAND_RANGE_DB, compare, filter_stats, rms
 from .profile import Profile
 from .render import convolve
 
@@ -222,7 +222,7 @@ def apply_profile(x: np.ndarray, sample_rate: int, profile: Profile, method: str
 
 
 def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allow_resample: bool = False,
-             max_delay_ms: float = 30.0) -> dict:
+             max_delay_ms: float = 30.0, band_range_db: float = BAND_RANGE_DB) -> dict:
     """Compare raw pickup, fitted EQ baseline and model against a held-out microphone take."""
     sr = take.pickup.sample_rate
     x = take.pickup.data
@@ -234,7 +234,7 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
     candidates = {"raw_pickup": x, "model": convolve(x, h)}
     if b is not None:
         candidates["eq_baseline"] = convolve(x, b)
-    results = {k: compare(v, mic, sr) for k, v in candidates.items()}
+    results = {k: compare(v, mic, sr, band_range_db) for k, v in candidates.items()}
     report = {
         "profile": profile.name,
         "variant": profile.variant,
@@ -245,7 +245,7 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
                    "taps": len(h), "phase": profile.phase},
     }
     m = results["model"]["lsd_db"]
-    verdict = {"metric": "lsd_db", "min_improvement_db": min_improvement_db,
+    verdict = {"metric": "lsd_db", "min_improvement_db": min_improvement_db, "band_range_db": band_range_db,
                "improvement_over_raw_db": round(results["raw_pickup"]["lsd_db"] - m, 3)}
     if "eq_baseline" in results:
         imp = results["eq_baseline"]["lsd_db"] - m
