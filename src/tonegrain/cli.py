@@ -16,7 +16,7 @@ import numpy as np
 from . import __version__
 from .audio import STANDARD_SUBTYPE, read_channel, write_wav, format_warnings
 from .fir import PHASE_MODES, frequency_response_db
-from .metrics import level_match
+from .metrics import level_match, playing_samples
 from .pipeline import TrainSettings, apply_profile, evaluate, load_take, profile_at_rate, train
 from .profile import SUFFIX, Profile
 from .render import METHODS, benchmark
@@ -167,11 +167,14 @@ def cmd_export_ir(args) -> int:
 def _write_audition(report: dict, out_dir: Path, sample_rate: int, seconds: float, seed: int) -> None:
     sig = report["_signals"]
     mic = sig["mic"]
-    n = min(len(mic), int(seconds * sample_rate)) if seconds > 0 else len(mic)
-    clips = {"mic": mic[:n]}
+    gate = sig["raw_pickup"]
+    playing = np.flatnonzero(playing_samples(gate, sample_rate))
+    start = int(playing[0]) if len(playing) else 0  # skip any silence (and stand noise) before playing
+    end = min(len(mic), start + int(seconds * sample_rate)) if seconds > 0 else len(mic)
+    clips = {"mic": mic[start:end]}
     for k in ("raw_pickup", "eq_baseline", "model"):
         if k in sig:
-            clips[k] = level_match(sig[k], mic, sample_rate)[0][:n]
+            clips[k] = level_match(sig[k], mic, sample_rate, gate)[0][start:end]
     # one common gain so every clip stays loudness-matched and below -1 dBFS
     peak = max(float(np.max(np.abs(c))) for c in clips.values())
     common = min(1.0, 10 ** (-1 / 20) / (peak + 1e-30))

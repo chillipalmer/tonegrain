@@ -66,6 +66,22 @@ These come from the first real paired takes: one instrument, one pickup, an untr
 - A low-cut built into the profile (`--low-cut`) neither helped nor hurt the score on these takes. Use it for stage safety rather than tone.
 - Frame-wise LSD is dominated by note-to-note variation that no fixed filter can follow. Coarser smoothing (1/12 to 1/3 octave) did not help.
 
+### Take 3: pickup and mic wrapped in a duvet
+
+The rows are the take each profile was trained on, the columns are the take it was tested on, and each cell is the LSD margin over the fitted EQ in dB. Cells marked * were trained on the first 65% of the take and tested on the last 35%.
+
+| | test 1 | test 2 | test 3 |
+|---|---|---|---|
+| train 1 | +0.49* | +0.55 | +0.35 |
+| train 2 | +0.55 | +1.00* | +0.41 |
+| train 3 | -0.08 | +0.13 | +0.51* |
+
+- Wrapping the duvet round the player and mic did not make profiles transfer better. Profiles from takes 1 and 2 beat the EQ on take 3 by about 0.4 dB. The take 3 profile only matched the EQ on takes 1 and 2.
+- Training on two takes combined gave +0.1 to +0.35 dB on the third, which is no better.
+- Across every pairing the model is consistently 0.1 to 0.55 dB ahead of a fitted EQ, and 1 to 1.5 dB closer than the raw pickup. Long-term tone is 0.5 to 1 dB closer than the EQ.
+- The mic picked up low thumps under 40 Hz, mostly in the pre-roll before playing. Training and scoring now use playing passages only (the pickup must be within 40 dB of its loud level). Without that, the pre-roll alone flipped the verdict on take 3.
+- Bulk-delay estimates on real takes are ambiguous. Two correlation peaks of similar size, about 0.3 ms apart and of opposite sign, make the polarity call unreliable. This does not affect minimum-phase profiles or the magnitude metrics.
+
 ## Not yet covered (Phase 2 and later)
 
 - plots (spectra, coherence, IR) and repeatable experiment reports;

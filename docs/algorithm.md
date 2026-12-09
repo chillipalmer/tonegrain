@@ -20,7 +20,9 @@ The delay found is the delay of the dominant, whitened path. Any phase response 
 
 ## 3. Transfer-function estimate
 
-With X the pickup and Y the aligned mic, Welch spectra use 32768-sample Hann segments (0.68 s, 1.5 Hz resolution at 48 kHz) with 50% overlap, averaged over all segments of all takes:
+Only **playing segments** are used. A segment counts as playing if the pickup is within 40 dB of its loud (90th-percentile) level (`activity_range_db`). Mic-only noise in pauses, such as stand bumps, rustle or room noise, would otherwise be read as tone. Alignment mutes non-playing passages for the same reason.
+
+With X the pickup and Y the aligned mic, averaged spectra use 32768-sample Hann segments (0.68 s, 1.5 Hz resolution at 48 kHz) with 50% overlap, averaged over all segments of all takes:
 
     S_yx = E[Y·conj(X)],  S_xx = E[|X|²],  γ² = |S_yx|² / (S_xx·S_yy)
     H = S_yx / (S_xx + λ(f))

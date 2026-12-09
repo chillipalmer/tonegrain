@@ -117,3 +117,31 @@ def test_rate_mismatch_requires_explicit_resample(guitar_pairs):
     prof = train([as_take(train_pair)], TrainSettings(), "x", log=quiet)[0]
     with pytest.raises(ValueError, match="resample"):
         apply_profile(train_pair.pickup, 44100, prof)
+
+
+def test_mic_only_noise_while_not_playing_is_ignored(guitar_pairs):
+    """Stand bumps or rustle in pauses (pickup silent) must not shape the profile or the score."""
+    train_pair, heldout = guitar_pairs
+    rng = np.random.default_rng(5)
+    pre = 6 * SR
+    sos = __import__("scipy.signal", fromlist=["butter"]).butter(4, 40, "lowpass", fs=SR, output="sos")
+    thumps = 0.3 * __import__("scipy.signal", fromlist=["sosfilt"]).sosfilt(sos, rng.standard_normal(pre))
+
+    def with_preroll(p):
+        from tonegrain.synthetic import SyntheticPair
+        pk = np.concatenate((1e-6 * rng.standard_normal(pre), p.pickup))
+        mc = np.concatenate((thumps, p.mic))
+        return SyntheticPair(pk, mc, p.sample_rate, p.delay_samples, p.polarity, p.true_ir)
+
+    clean = train([as_take(train_pair)], TrainSettings(), "c", log=quiet)[0]
+    noisy = train([as_take(with_preroll(train_pair))], TrainSettings(), "n", log=quiet)[0]
+    grid = np.geomspace(40, 16000, 200)
+    from tonegrain.fir import frequency_response_db
+    diff = frequency_response_db(noisy.h, grid, SR) - frequency_response_db(clean.h, grid, SR)
+    # segment framing shifts with the pre-roll, so allow normal estimation scatter, but no LF boost
+    assert np.median(np.abs(diff)) < 0.5
+    assert np.max(diff[grid < 100]) < 2.0  # ungated code: +3.3 dB
+
+    a = evaluate(clean, as_take(heldout, "h"))["results"]["model"]["lsd_db"]
+    b = evaluate(clean, as_take(with_preroll(heldout), "h"))["results"]["model"]["lsd_db"]
+    assert abs(a - b) < 0.3
