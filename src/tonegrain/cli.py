@@ -20,8 +20,24 @@ from .metrics import level_match, playing_samples
 from .pipeline import TrainSettings, apply_profile, evaluate, load_take, profile_at_rate, train
 from .profile import SUFFIX, Profile
 from .render import METHODS, benchmark
+from .voicing import AIR_DEFAULT_HZ, QUACK_DEFAULT_HZ, Voicing
 
 SUBTYPES = {"pcm24": "PCM_24", "float32": "FLOAT"}
+
+
+def _add_voicing_args(p: argparse.ArgumentParser) -> None:
+    g = p.add_argument_group("voicing (optional, independent; applied on top of the profile)")
+    g.add_argument("--quack-cut", type=float, nargs="?", const=4.0, metavar="DB",
+                   help="broad cut of the piezo's nasal upper mids; bare flag = 4 dB (max 12)")
+    g.add_argument("--quack-hz", type=float, metavar="HZ",
+                   help=f"centre of the quack cut (default {QUACK_DEFAULT_HZ:g}; try higher on small, high-tuned instruments)")
+    g.add_argument("--air", type=float, nargs="?", const=4.0, metavar="DB",
+                   help="gentle high shelf for open top end; bare flag = 4 dB (max 12)")
+    g.add_argument("--air-hz", type=float, metavar="HZ", help=f"air shelf corner (default {AIR_DEFAULT_HZ:g})")
+
+
+def _voicing(args) -> Voicing:
+    return Voicing.from_args(args.quack_cut, args.quack_hz, args.air, args.air_hz)
 
 
 def _add_take_args(p: argparse.ArgumentParser, required: bool) -> None:
@@ -111,7 +127,7 @@ def cmd_apply(args) -> int:
     for w in format_warnings(args.input):
         print(f"warning: {w}", file=sys.stderr)
     y = apply_profile(sig.data, sig.sample_rate, prof, args.method, args.compensate_latency, args.mix,
-                      args.trim_db, args.resample_profile, args.baseline)
+                      args.trim_db, args.resample_profile, args.baseline, _voicing(args))
     gain = write_wav(args.output, y, sig.sample_rate, SUBTYPES[args.format])
     if gain:
         print(f"warning: output would have exceeded {-0.3} dBFS; attenuated by {-gain:.2f} dB "
@@ -128,7 +144,8 @@ def cmd_export_ir(args) -> int:
     rate = args.rate or prof.sample_rate
     if args.baseline and prof.baseline_h is None:
         raise SystemExit("error: profile has no baseline EQ")
-    h, b, lat = profile_at_rate(prof, rate, allow_resample=True)
+    voicing = _voicing(args)
+    h, b, lat = profile_at_rate(prof, rate, allow_resample=True, voicing=voicing)
     if args.baseline:
         h, lat = b, 0.0
     if args.taps and args.taps < len(h):
@@ -152,6 +169,7 @@ def cmd_export_ir(args) -> int:
         "format": args.format,
         "latency_ms": round(1000 * lat / rate, 3),
         "gain_offset_db": round(gain_db, 3),
+        **({"voicing": voicing.to_dict()} if voicing.active else {}),
         "note": "If gain_offset_db is non-zero the IR was scaled down to fit fixed-point; "
                 "add that much make-up gain in the host to restore the profile's level.",
     }
@@ -198,9 +216,11 @@ def _write_audition(report: dict, out_dir: Path, sample_rate: int, seconds: floa
 def cmd_evaluate(args) -> int:
     prof = Profile.load(args.profile)
     takes = _load_takes(args)
+    voicing = _voicing(args)
     reports = []
     for t in takes:
-        r = evaluate(prof, t, args.min_improvement, args.resample_profile, band_range_db=args.band_range)
+        r = evaluate(prof, t, args.min_improvement, args.resample_profile, band_range_db=args.band_range,
+                     voicing=voicing)
         if args.audition_dir:
             d = Path(args.audition_dir)
             if len(takes) > 1:
@@ -228,6 +248,9 @@ def _print_report(r: dict) -> None:
     fl = r["filter"]
     print(f"filter: {fl['taps']} taps, {fl['phase']}-phase, latency {fl['latency_ms']:.2f} ms, "
           f"peak gain {fl['peak_gain_db']:.1f} dB @ {fl['peak_gain_hz']:.0f} Hz, noise gain {fl['noise_gain_db']:.1f} dB")
+    if fl.get("voicing"):
+        print("voicing on model: " + ", ".join(f"{k} {v:g}" for k, v in fl["voicing"].items())
+              + " (taste controls; the score measures closeness to the mic, not preference)")
     v = r["verdict"]
     if v.get("pass") is None:
         print(f"verdict: n/a ({v.get('note')})")
@@ -343,6 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=SUBTYPES, default="pcm24", help="pcm24 (dithered, default) or float32")
     p.add_argument("--resample-profile", action="store_true", help="allow resampling the filter to the input rate")
     p.add_argument("--baseline", action="store_true", help="render with the profile's fitted EQ baseline instead")
+    _add_voicing_args(p)
     p.set_defaults(func=cmd_apply)
 
     p = sub.add_parser("export-ir", help="export a profile's filter as a WAV impulse response")
@@ -351,6 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--taps", type=int, help="truncate (with fade-out) to this many taps, for limited IR loaders")
     p.add_argument("--format", choices=SUBTYPES, default="pcm24")
     p.add_argument("--baseline", action="store_true", help="export the fitted EQ baseline instead")
+    _add_voicing_args(p)
     p.set_defaults(func=cmd_export_ir)
 
     p = sub.add_parser("evaluate", help="score a profile on held-out pairs against raw pickup and fitted EQ")
@@ -366,6 +391,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=0, help="seed for the blind-test shuffle")
     p.add_argument("--resample-profile", action="store_true")
     p.add_argument("--strict", action="store_true", help="exit with status 1 if any take fails")
+    _add_voicing_args(p)
     p.set_defaults(func=cmd_evaluate)
 
     p = sub.add_parser("synth", help="write a deterministic SYNTHETIC train/held-out dataset")
