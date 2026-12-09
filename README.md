@@ -1,3 +1,104 @@
 # ToneGrain
 
-Pickup-to-microphone modelling for acoustic instruments.
+ToneGrain learns how an acoustic instrument's pickup signal differs from a microphone recording of the same instrument. It turns that difference into a filter (a "profile") that makes the pickup sound more like the miked instrument. The goal is to run profiles live through a stage DI, and later in a studio plugin.
+
+**Status: Phase 1, offline research prototype.** It covers paired-WAV training, alignment, regularised FIR estimation, offline rendering, IR export, evaluation against a fitted-EQ baseline, and a synthetic test suite. There is no GUI, no real-time engine, no hardware support and no neural modelling yet.
+
+> All results produced by the test suite and the `synth` command are **synthetic**. They show that the maths works (a known filter, delay and polarity are recovered, and silent bands are handled safely). They say nothing yet about how convincing a profile sounds on a real instrument. That needs real captures, held-out evaluation and blind listening. See [docs/limitations.md](docs/limitations.md).
+
+## Install
+
+Requires Python 3.10 or newer.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest            # about 15 s; no instrument or recordings needed
+```
+
+Runtime dependencies are NumPy, SciPy and soundfile. They're pinned loosely in `pyproject.toml`, and soundfile bundles its own audio I/O library on most platforms.
+
+## Audio standard
+
+- **48 kHz, 24-bit PCM** for captures and rendered audio. Other rates and bit depths are read, but you get a warning. Rates are converted only when you ask for it (`--resample RATE`), using a long Kaiser-windowed polyphase filter with about 120 dB stop-band.
+- All processing is float64. Profile filters are stored losslessly as float64.
+- Output is never hard-clipped. Before 24-bit output, a signal that would peak above -0.3 dBFS gets a clean gain reduction, which is reported. It is then TPDF-dithered. Use `--format float32` for undithered float output.
+- Supported input formats are WAV, FLAC and AIFF, in mono or multichannel. Pick channels with `--pickup-channel` and `--mic-channel`.
+
+## Quick start (synthetic)
+
+```bash
+tonegrain synth data/raw/synth                       # deterministic SYNTHETIC train + held-out pairs
+tonegrain train --take data/raw/synth/train_pickup.wav data/raw/synth/train_mic.wav \
+    --name "Synthetic guitar" --out data/derived/synth --stage-variant \
+    --instrument "synthetic" --save-config data/derived/synth.settings.json
+tonegrain evaluate data/derived/synth.tgp.json \
+    --take data/raw/synth/heldout_pickup.wav data/raw/synth/heldout_mic.wav \
+    --report data/derived/synth.eval.json --audition-dir data/derived/audition
+tonegrain apply data/derived/synth.tgp.json data/raw/synth/heldout_pickup.wav data/derived/heldout_model.wav
+tonegrain export-ir data/derived/synth.tgp.json data/derived/synth_ir.wav
+```
+
+Or run `examples/synthetic_demo.sh`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `train` | Builds a profile from one or more paired takes (`--take PICKUP MIC` or `--stereo FILE`, both repeatable). `--stage-variant` also writes `NAME.stage.tgp.json`. `--save-config` and `--config` reproduce a run exactly. |
+| `apply` | Renders a recording through a profile offline (`--method fft\|direct\|partitioned`, `--mix`, `--trim-db`, `--compensate-latency`, `--baseline`). |
+| `export-ir` | Writes the filter as a WAV impulse response for existing convolution hardware or software (`--rate`, `--taps`, `--format`). It also writes a JSON sidecar with latency and any gain offset, and reports the error if you truncate. |
+| `evaluate` | Scores a profile on held-out pairs against the raw pickup and a fitted graphic EQ, then prints PASS or FAIL. `--audition-dir` writes randomised, loudness-matched blind A/B clips and a ratings sheet. |
+| `synth` | Writes a deterministic synthetic dataset. |
+| `bench` | Times direct, FFT and partitioned convolution for a profile. |
+| `info` | Validates a profile (checksum and schema) and summarises it. |
+
+`tonegrain <command> --help` lists every option.
+
+## Success criterion
+
+"Convincing" needs a number. `evaluate` measures the **log-spectral distance (LSD)** between each candidate and the held-out microphone take, after loudness matching. It uses 1/6-octave bands from 50 Hz to 16 kHz over active frames. The three candidates are the raw pickup, a **fitted 31-band graphic EQ** (trained on the same takes) and the model.
+
+A profile **passes** a held-out take when the model's LSD is at least `--min-improvement` dB (default 0.5) below the fitted EQ's and also below the raw pickup's. The 0.5 dB margin is a starting hypothesis. Calibrate it against blind listening results from the `--audition-dir` sets before trusting it. More detail is in [docs/evaluation.md](docs/evaluation.md).
+
+## Defaults that matter for live use
+
+- **Minimum-phase filters** by default, which adds no algorithmic latency. This fits the under-3 ms end-to-end goal. Linear-phase (`--phase linear`) adds (taps-1)/2 samples of delay and is for studio and offline use only. Measured-phase is experimental.
+- **Stage variant.** It caps boost between 80 and 250 Hz at +3 dB over the reference level (both adjustable), because body resonances in that range are where stage feedback starts.
+- **Boost limit** of +15 dB, plus coherence-aware regularisation, so the filter never chases noise in bands the pickup barely captures.
+- **Normalisation.** Profiles are scaled so the processed signal is as loud as the unprocessed pickup, which makes switching profiles on stage safe.
+
+## Repository layout
+
+```
+src/tonegrain/
+  audio.py      I/O, 48 kHz / 24-bit standard, resampling, dither, capture-quality checks
+  align.py      fractional bulk delay and polarity (GCC-PHAT + sub-sample refinement)
+  estimate.py   Welch cross-spectra, regularised H = S_yx / (S_xx + lambda), coherence, smoothing, limits, stage cap
+  fir.py        minimum / linear / measured-phase FIR design, length sweep, rate conversion
+  baseline.py   fitted 1/3-octave graphic-EQ baseline
+  render.py     direct, FFT and uniformly partitioned convolution; benchmark
+  metrics.py    LSD, long-term spectral error, aligned SNR, transient correlation, filter stats
+  profile.py    versioned JSON profile format
+  pipeline.py   train / apply / evaluate orchestration
+  synthetic.py  deterministic synthetic pairs (SYNTHETIC ONLY)
+  cli.py        command-line interface
+tests/          pytest suite (synthetic, runs without an instrument)
+docs/           algorithm, evaluation, capture guide, profile format, limitations
+examples/       synthetic end-to-end demo
+data/           (git-ignored) raw/ for untouched recordings, derived/ for everything generated
+```
+
+Raw recordings and derived artefacts never go in git. Keep `data/raw/` read-only and regenerate everything in `data/derived/` from it plus a saved settings file.
+
+## Documentation
+
+- [docs/capture-guide.md](docs/capture-guide.md): how to record the first real dataset
+- [docs/algorithm.md](docs/algorithm.md): the signal chain and why each choice was made
+- [docs/evaluation.md](docs/evaluation.md): metrics, success criterion, blind listening
+- [docs/profile-format.md](docs/profile-format.md): the `.tgp.json` schema
+- [docs/limitations.md](docs/limitations.md): what a fixed filter cannot do, and open decisions
+
+## Licence
+
+Not yet chosen. The licensing model is still an open project decision.
