@@ -16,7 +16,7 @@ A profile is judged only on **held-out performances**: separate recordings that 
 
 | Metric | Meaning | Better |
 |---|---|---|
-| `lsd_db` | **primary.** Frame-wise log-spectral distance in 1/6-octave bands from 50 Hz to 16 kHz, over frames within 50 dB of the loudest | lower |
+| `lsd_db` | **primary.** Frame-wise log-spectral distance in 1/6-octave bands from 50 Hz to 16 kHz, over frames within 50 dB of the loudest, and only bands whose long-term mic level is within 30 dB of the strongest band (`--band-range`) | lower |
 | `ltas_error_db` | RMS dB difference of long-term average spectra (1/6-octave) | lower |
 | `aligned_snr_db` | waveform match after delay, polarity and least-squares gain alignment. Sensitive to phase, so minimum-phase filters score lower here by design | higher |
 | `transient_corr` | correlation of spectral-flux onset envelopes (attack structure) | higher |
@@ -24,6 +24,8 @@ A profile is judged only on **held-out performances**: separate recordings that 
 | `latency_ms` | algorithmic latency of the filter (not converter or buffer latency) | lower |
 
 1/6-octave bands are finer than the 1/3-octave EQ, so the metric can see the resonances the model is meant to capture. They are also coarse enough to ignore noise between harmonics.
+
+The band mask matters for small, high-tuned instruments. Every band counts equally in LSD. Without the mask, the 40 dB-down room rumble below the instrument's range made up a third of the score and decided the verdict.
 
 ## Success criterion
 
@@ -50,9 +52,19 @@ These figures come from the built-in synthetic guitar (`tonegrain synth`, seed 1
 |---|---|---|---|
 | raw pickup | 16.18 | 16.10 | 0.605 |
 | fitted EQ | 8.76 | 8.72 | 0.748 |
-| model (studio) | 1.61 | 1.60 | 0.856 |
+| model (studio) | 1.34 | 0.99 | 0.873 |
 
-On the synthetic data the stage variant gives up some accuracy (LSD 4.0) by design, and still clears the EQ baseline. With a known pickup-to-mic filter, the model reaches under 1 dB LSD on held-out data (see `tests/test_pipeline.py::test_known_fir_heldout_is_close`).
+On the synthetic data the stage variant gives up some accuracy (LSD 3.8) by design, and still clears the EQ baseline. With a known pickup-to-mic filter, the model reaches under 1 dB LSD on held-out data (see `tests/test_pipeline.py::test_known_fir_heldout_is_close`).
+
+## First real-capture findings
+
+These come from the first real paired takes: one instrument, one pickup, an untreated room, and two mic distances.
+
+- Pickup/mic coherence was high only around 300 to 600 Hz (about 0.9) and low elsewhere: 0.3 to 0.5 at 1 to 2 kHz and 0.1 to 0.3 above 3 kHz. It did not change with analysis window length, so it is not a clock or reverb-tail artefact. The pickup and mic hear genuinely different things there.
+- With the low-coherence magnitude fix and the 30 dB band mask, a profile trained on take 1 **passes** on the moved-mic take 2. Its LSD is 4.85 dB against 5.40 for the fitted EQ and 6.17 for the raw pickup, a 0.55 dB margin. Its long-term error is 2.1 dB against 3.2 for the EQ. The stage variant passes by 0.52 dB.
+- The pass is marginal. It also depends on the band mask, which was chosen after seeing these takes. With a 50 dB mask the same profile fails, at 0.15 dB over the EQ. Blind listening (`--audition-dir`) has to confirm it before the margin is trusted.
+- A low-cut built into the profile (`--low-cut`) neither helped nor hurt the score on these takes. Use it for stage safety rather than tone.
+- Frame-wise LSD is dominated by note-to-note variation that no fixed filter can follow. Coarser smoothing (1/12 to 1/3 octave) did not help.
 
 ## Not yet covered (Phase 2 and later)
 

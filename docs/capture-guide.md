@@ -43,6 +43,15 @@ Beating the EQ on a take from the *same* position doesn't prove the room is fine
 
 **The gold standard** is a few hours in a treated room, such as a hired rehearsal or recording room with acoustic treatment. If your home results stay poor after the steps above, one short session there for the first dataset will tell you quickly whether the method or the room is the limit.
 
+### Small, high-tuned instruments
+
+Instruments such as the cavaquinho, ukulele and mandolin have little or no string energy below about 150 to 300 Hz, although the body's air resonance can sit lower, around 200 Hz. The pickup, however, still picks up handling noise, knocks and rumble down there. On the first real capture, the pickup channel carried rumble below 160 Hz about 20 dB louder than anything the mic heard.
+
+- Mic at **15 to 20 cm**. A small body radiates less, so the room is relatively louder at a given distance.
+- For the room test, move the mic **8 to 10 cm** sideways rather than 15.
+- High-pass the pickup at about **100 Hz** for monitoring and on stage. Check where the body resonance is first (the training output reports the profile's peak gain frequency) and keep the cut well below it. To build the cut into a profile, use `train --low-cut 100`.
+- Hold the instrument the same way throughout. Strap or cradle it, because small bodies move more and handling noise goes straight into the pickup.
+
 ## 3. Interface and levels (48 kHz, 24-bit)
 
 - Record **pickup and mic simultaneously on one interface**, so they share a clock. Never pair two separately clocked recorders.

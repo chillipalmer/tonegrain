@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from scipy import signal
 
 from tonegrain.align import apply_alignment, estimate_alignment
@@ -91,3 +92,27 @@ def test_stage_variant_caps_low_mid_boost(guitar_pairs):
 def test_settings_round_trip():
     s = EstimateSettings(max_boost_db=9.0, stage_band_hz=(90.0, 220.0))
     assert EstimateSettings.from_dict(s.to_dict()) == s
+
+
+def test_low_coherence_bands_follow_the_energy_ratio_not_a_cut():
+    """Real captures have low pickup/mic coherence in the treble (room, note-dependent radiation).
+
+    The microphone still hears that energy, so the magnitude target must follow the
+    energy ratio there rather than shrinking towards zero (which made a real profile
+    duller than the raw pickup).
+    """
+    n = 12 * SR
+    rng = np.random.default_rng(9)
+    pickup = pink_noise(21, n)
+    hp = signal.butter(4, 2000, "highpass", fs=SR, output="sos")
+    incoherent = 2.0 * signal.sosfilt(hp, pink_noise(22, n))  # uncorrelated energy above 2 kHz
+    mic = pickup + incoherent + 1e-6 * rng.standard_normal(n)
+    s = EstimateSettings()
+    acc = SpectralAccumulator(s.nperseg, SR)
+    acc.add(pickup, mic, s)
+    est = estimate_transfer(acc, s)
+    resp = design_response(est, s)
+    hi = (est.freqs > 4000) & (est.freqs < 12000)
+    assert np.median(est.coherence[hi]) < 0.4  # premise: genuinely low coherence
+    ratio_db = 10 * np.log10(np.median(est.syy[hi] / est.sxx[hi]))
+    assert np.median(resp.magnitude_db[hi]) == pytest.approx(ratio_db, abs=1.5)

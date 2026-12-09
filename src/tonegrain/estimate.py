@@ -11,13 +11,24 @@ lambda(f) has two parts:
 * an absolute floor, ``lambda_rel * mean(S_xx)`` in the modelling band, which
   stops division by near-silent pickup bins;
 * a coherence term, ``coherence_weight * S_xx * (1 - gamma^2) / gamma^2``,
-  which shrinks the estimate where the microphone is poorly explained by the
-  pickup (noise, room, non-linear or note-dependent behaviour).
+  which shrinks the complex estimate where the microphone is poorly explained
+  by the pickup (noise, room, non-linear or note-dependent behaviour). This
+  shrunk estimate is used only for the measured phase.
 
-Shrinkage alone would carve notches into low-coherence regions, so the fine
-estimate is then cross-faded, in dB, towards a coherence-weighted broad
-(1-octave) curve where coherence is low. Finally the curve is smoothed,
-band-limited and gain-limited, and an optional stage cap is applied.
+Magnitude is handled differently. Where coherence is low, |S_yx| / S_xx
+under-reads badly: the microphone still hears that energy (room, note-
+dependent radiation), it just isn't linearly predictable from the pickup, and
+a listener hears it as tone. The first real recordings had coherence of 0.1
+to 0.3 above 2 kHz, and the shrunk estimate cut the treble by 10 dB or more,
+scoring worse than the raw pickup. So the magnitude target is a cross-fade,
+in dB and by (smoothed) coherence, between:
+
+* the fine linear estimate |S_yx| / (S_xx + floor) where coherence is high, and
+* the smoothed energy ratio sqrt(S_yy / S_xx) (``fallback_octaves`` wide)
+  where coherence is low, which is what a well-fitted EQ would do there.
+
+Finally the curve is smoothed, band-limited and gain-limited, and an optional
+stage cap is applied.
 """
 
 from __future__ import annotations
@@ -37,6 +48,7 @@ class EstimateSettings:
     coherence_weight: float = 1.0
     coherence_low: float = 0.3  # below: fully use the broad curve
     coherence_high: float = 0.7  # above: fully use the fine estimate
+    fallback_octaves: float = 1.0 / 3.0  # smoothing of the energy-ratio fallback curve
     smoothing_octaves: float = 1.0 / 24.0  # fractional-octave smoothing; 0 disables
     fmin_hz: float = 40.0  # below: hold the gain at fmin
     fmax_hz: float = 18000.0  # above: hold the gain at fmax
@@ -45,6 +57,9 @@ class EstimateSettings:
     # reference level = pickup-energy-weighted mean gain in this band (the loudness-neutral gain)
     reference_band_hz: tuple[float, float] = (40.0, 10000.0)
     # stage variant: limit boost in the feedback-prone low-mid region
+    # optional low-cut (2nd-order high-pass shape) built into the profile; None disables.
+    # Set it below the instrument's lowest note so pickup rumble and handling noise are removed.
+    lowcut_hz: float | None = None
     stage_band_hz: tuple[float, float] = (80.0, 250.0)
     stage_max_boost_db: float = 3.0
 
@@ -108,11 +123,13 @@ class SpectralAccumulator:
 @dataclass
 class TransferEstimate:
     freqs: np.ndarray
-    h: np.ndarray  # regularised complex estimate (fine)
+    h: np.ndarray  # regularised complex estimate (fine, coherence-shrunk; used for phase)
     coherence: np.ndarray
     sxx: np.ndarray
     syy: np.ndarray
     sample_rate: int
+    syx: np.ndarray | None = None
+    floor: float = 0.0
 
 
 @dataclass
@@ -137,7 +154,7 @@ def estimate_transfer(acc: SpectralAccumulator, settings: EstimateSettings) -> T
     floor = settings.lambda_rel * float(np.mean(sxx[band] if band.any() else sxx))
     lam = floor + settings.coherence_weight * sxx * (1.0 - coh) / (coh + 1e-3)
     h = syx / (sxx + lam + tiny)
-    return TransferEstimate(freqs, h, coh, sxx, syy, acc.sample_rate)
+    return TransferEstimate(freqs, h, coh, sxx, syy, acc.sample_rate, syx, floor)
 
 
 def fractional_octave_smooth(freqs: np.ndarray, values: np.ndarray, octaves: float,
@@ -178,15 +195,18 @@ def design_response(est: TransferEstimate, settings: EstimateSettings, variant: 
         raise ValueError("variant must be 'studio' or 'stage'")
     f = est.freqs
     notes: list[str] = []
-    power = np.abs(est.h) ** 2
-
-    # coherence-weighted broad curve, then cross-fade where coherence is low
-    broad = fractional_octave_smooth(f, power, 1.0, weights=est.coherence + 1e-6)
+    tiny = 1e-30
+    syx = est.syx if est.syx is not None else est.h * est.sxx
+    # fine linear estimate without coherence shrinkage (floor only)
+    fine_power = np.abs(syx) ** 2 / (est.sxx + est.floor + tiny) ** 2
+    # energy-ratio fallback: what the microphone actually hears relative to the pickup
+    oct_ = settings.fallback_octaves
+    ratio_power = fractional_octave_smooth(f, est.syy, oct_) / (
+        fractional_octave_smooth(f, est.sxx, oct_) + est.floor + tiny)
+    coh_s = fractional_octave_smooth(f, est.coherence, 1 / 12)
     span = max(settings.coherence_high - settings.coherence_low, 1e-6)
-    rel = np.clip((est.coherence - settings.coherence_low) / span, 0.0, 1.0)
-    fine_db = 10 * np.log10(power + 1e-30)
-    broad_db = 10 * np.log10(broad + 1e-30)
-    mag_db = rel * fine_db + (1 - rel) * broad_db
+    rel = np.clip((coh_s - settings.coherence_low) / span, 0.0, 1.0)
+    mag_db = rel * 10 * np.log10(fine_power + tiny) + (1 - rel) * 10 * np.log10(ratio_power + tiny)
 
     # fractional-octave smoothing (power domain)
     if settings.smoothing_octaves > 0:
@@ -206,10 +226,10 @@ def design_response(est: TransferEstimate, settings: EstimateSettings, variant: 
     mag_db[:i_lo] = mag_db[i_lo]
     mag_db[i_hi + 1 :] = mag_db[i_hi]
 
-    # reference level: the gain the pickup's energy actually sees (coherence- and energy-weighted
+    # reference level: the gain the pickup's energy actually sees (energy-weighted
     # power mean), so boost/cut limits are relative to the loudness-neutral level
     rb = (f >= settings.reference_band_hz[0]) & (f <= settings.reference_band_hz[1])
-    w = est.sxx[rb] * est.coherence[rb] + 1e-300
+    w = est.sxx[rb] + 1e-300
     ref_db = float(10 * np.log10(np.sum(10 ** (mag_db[rb] / 10) * w) / np.sum(w)))
 
     hi_lim, lo_lim = ref_db + settings.max_boost_db, ref_db - settings.max_cut_db
@@ -217,6 +237,12 @@ def design_response(est: TransferEstimate, settings: EstimateSettings, variant: 
         notes.append(f"boost limited to +{settings.max_boost_db:g} dB in "
                      f"{100 * np.mean(mag_db > hi_lim):.1f}% of bins")
     mag_db = np.clip(mag_db, lo_lim, hi_lim)
+
+    if settings.lowcut_hz:
+        fc = float(settings.lowcut_hz)
+        r = (np.maximum(f, 1e-3) / fc) ** 2
+        mag_db = mag_db + 10 * np.log10(r**2 / (1 + r**2))  # Butterworth 2nd-order magnitude
+        notes.append(f"low-cut at {fc:g} Hz (12 dB/octave)")
 
     if variant == "stage":
         t = _log_taper(f, *settings.stage_band_hz)
