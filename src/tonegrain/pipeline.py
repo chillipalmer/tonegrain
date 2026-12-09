@@ -234,7 +234,7 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
     candidates = {"raw_pickup": x, "model": convolve(x, h)}
     if b is not None:
         candidates["eq_baseline"] = convolve(x, b)
-    results = {k: compare(v, mic, sr, band_range_db) for k, v in candidates.items()}
+    results = {k: compare(v, mic, sr, band_range_db, gate=x) for k, v in candidates.items()}
     report = {
         "profile": profile.name,
         "variant": profile.variant,

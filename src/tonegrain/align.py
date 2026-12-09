@@ -54,6 +54,7 @@ def estimate_alignment(
     max_delay_ms: float = 30.0,
     weighting: str = "phat",
     nperseg: int = 16384,
+    gate_silence: bool = True,
 ) -> Alignment:
     """Estimate fractional bulk delay and polarity of ``mic`` relative to ``pickup``.
 
@@ -64,7 +65,18 @@ def estimate_alignment(
     """
     n = min(len(pickup), len(mic))
     nperseg = int(min(nperseg, 2 ** int(np.floor(np.log2(max(n, 256))))))
-    freqs, w = _gcc(pickup[:n], mic[:n], nperseg, weighting)
+    x, y = pickup[:n], mic[:n]
+    if gate_silence:
+        # mute both channels where the pickup is not playing, so microphone-only noise
+        # (stand bumps, rustle, room noise in pauses) can't pull the correlation peak
+        from .metrics import playing_samples
+
+        mask = playing_samples(x, sample_rate).astype(float)
+        if 0 < mask.mean() < 1:
+            ramp = max(int(0.01 * sample_rate), 1)
+            mask = np.convolve(mask, np.ones(ramp) / ramp, mode="same")
+            x, y = x * mask, y * mask
+    freqs, w = _gcc(x, y, nperseg, weighting)
     # band-limit: ignore DC and the top 10% of the band where anti-alias filters live
     band = (freqs > 20.0 / sample_rate) & (freqs < 0.45)
     w = np.where(band, w, 0.0)

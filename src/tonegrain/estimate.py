@@ -43,6 +43,7 @@ from scipy import signal
 class EstimateSettings:
     nperseg: int = 32768  # Welch segment length: 0.68 s, 1.5 Hz bins at 48 kHz (must exceed body decay)
     overlap: float = 0.5
+    activity_range_db: float | None = 40.0  # skip segments this far below the pickup's loud level
     window: str = "hann"
     lambda_rel: float = 1e-4  # absolute regularisation floor, relative to mean S_xx (-40 dB)
     coherence_weight: float = 1.0
@@ -78,7 +79,13 @@ class EstimateSettings:
 
 @dataclass
 class SpectralAccumulator:
-    """Accumulates Welch spectra over several takes (weighted by segment count)."""
+    """Accumulates averaged cross/auto spectra over several takes, playing segments only.
+
+    Segments where the pickup is near-silent (more than ``activity_range_db`` below
+    the take's loud segments) are skipped. Otherwise microphone-only noise there
+    (stand bumps, rustle, room noise between pieces) would be counted as tone by the
+    energy-ratio part of the magnitude estimate.
+    """
 
     nperseg: int
     sample_rate: int
@@ -86,31 +93,44 @@ class SpectralAccumulator:
     syy: np.ndarray | None = None
     syx: np.ndarray | None = None
     segments: int = 0
+    skipped: int = 0
 
     def add(self, pickup: np.ndarray, mic: np.ndarray, settings: EstimateSettings) -> None:
         n = min(len(pickup), len(mic))
         if n < self.nperseg:
             raise ValueError(f"take too short: {n} samples < nperseg {self.nperseg}")
         x, y = pickup[:n], mic[:n]
-        kw = dict(
-            fs=self.sample_rate,
-            nperseg=self.nperseg,
-            noverlap=int(self.nperseg * settings.overlap),
-            window=settings.window,
-            detrend=False,
-        )
-        _, sxx = signal.welch(x, **kw)
-        _, syy = signal.welch(y, **kw)
-        _, syx = signal.csd(x, y, **kw)  # scipy: conj(X) * Y  ==  S_yx
-        hop = self.nperseg - kw["noverlap"]
-        segs = 1 + (n - self.nperseg) // hop
-        if self.sxx is None:
-            self.sxx, self.syy, self.syx = sxx * segs, syy * segs, syx * segs
+        hop = self.nperseg - int(self.nperseg * settings.overlap)
+        starts = np.arange(0, n - self.nperseg + 1, hop)
+        frame_rms = np.array([np.sqrt(np.mean(x[s0 : s0 + self.nperseg] ** 2)) for s0 in starts])
+        level = 20 * np.log10(frame_rms + 1e-12)
+        loud = np.percentile(level, 90)
+        if settings.activity_range_db is not None:
+            keep = starts[level > loud - settings.activity_range_db]
         else:
-            self.sxx += sxx * segs
-            self.syy += syy * segs
-            self.syx += syx * segs
-        self.segments += segs
+            keep = starts
+        if not len(keep):
+            keep = starts
+        self.skipped += len(starts) - len(keep)
+        w = signal.get_window(settings.window, self.nperseg)
+        scale = 2.0 / (self.sample_rate * np.sum(w**2))  # one-sided density, as Welch
+        nb = self.nperseg // 2 + 1
+        sxx, syy, syx = np.zeros(nb), np.zeros(nb), np.zeros(nb, complex)
+        for i in range(0, len(keep), 32):
+            idx = keep[i : i + 32, None] + np.arange(self.nperseg)
+            X = np.fft.rfft(x[idx] * w, axis=1)
+            Y = np.fft.rfft(y[idx] * w, axis=1)
+            sxx += np.sum(np.abs(X) ** 2, axis=0)
+            syy += np.sum(np.abs(Y) ** 2, axis=0)
+            syx += np.sum(np.conj(X) * Y, axis=0)  # S_yx = E[Y conj(X)]
+        sxx, syy, syx = sxx * scale, syy * scale, syx * scale
+        if self.sxx is None:
+            self.sxx, self.syy, self.syx = sxx, syy, syx
+        else:
+            self.sxx += sxx
+            self.syy += syy
+            self.syx += syx
+        self.segments += len(keep)
 
     def spectra(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         if not self.segments:
