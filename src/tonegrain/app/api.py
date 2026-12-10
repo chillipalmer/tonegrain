@@ -446,5 +446,6 @@ class AppApi:
             "truncation": r.truncation,
             "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),
             "recording": (self._take_info or {}).get("raw"),
+            "coverage": (self._take_info or {}).get("coverage"),
         })
         self._take_info = None
