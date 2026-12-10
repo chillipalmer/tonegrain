@@ -63,7 +63,7 @@ def main() -> int:
 
     api = AppApi(notify=notify, dialogs=_Dialogs(webview, lambda: holder["window"]))
     window = webview.create_window("ToneGrain: IRs from pickup + mic", html=_ui_html(), js_api=_Bridge(api),
-                                   width=760, height=820, min_size=(620, 640))
+                                   width=800, height=900, min_size=(700, 640))
     holder["window"] = window
 
     def on_drop(e):

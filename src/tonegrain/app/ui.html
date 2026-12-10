@@ -6,47 +6,68 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #f5f5f7; --panel: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7;
-    --accent: #0a66d8; --accent-text: #fff; --warn: #b25000; --bad: #c4231b; --good: #1f7a33;
-    --drop: #eaf2fd;
+    --text: #3b2410; --muted: rgba(59,36,16,.66); --panel: rgba(255,250,240,.80); --panel-line: #dcc296;
+    --field: #fffdf8; --field-line: #d8bf93; --btn: #fffaf0; --btn-line: #d0b383; --btn-text: #5a3517;
+    --card: #fffaf0; --card-line: #e3cda5; --accent: #d9782a; --accent-hi: #f4a650; --go-text: #fff;
+    --good: #2f6b2a; --warn: #a2550f; --bad: #b3261e;
+    --hole-text: #f2d6a8; --ring-gap: #f6e7c8; --ring1: #7b4a20; --ring2: #3b2210;
+    --bg: #f4e6c9 repeating-linear-gradient(178deg, transparent 0 46px, rgba(170,120,60,.10) 46px 48px,
+          transparent 48px 90px, rgba(170,120,60,.07) 90px 91px);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #1c1c1e; --panel: #2c2c2e; --text: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c;
-            --accent: #3d8bfd; --warn: #ffb35c; --bad: #ff6b61; --good: #5ad17a; --drop: #20324d; }
+    :root {
+      --text: #f1e2cb; --muted: rgba(241,226,203,.62); --panel: rgba(255,235,205,.05); --panel-line: rgba(240,200,140,.16);
+      --field: #160d08; --field-line: #5d3c22; --btn: transparent; --btn-line: #6b4626; --btn-text: #f1e2cb;
+      --card: rgba(255,235,205,.06); --card-line: rgba(240,200,140,.18); --accent: #e7903a; --accent-hi: #ffd08a; --go-text: #2a160a;
+      --good: #9be08f; --warn: #f5b05c; --bad: #ff8a80;
+      --hole-text: #e9c48c; --ring-gap: #2a190f; --ring1: #c98f48; --ring2: #8a5a2b;
+      --bg: #22140d radial-gradient(ellipse at 30% -10%, #4a2a17, transparent 60%) fixed;
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 20px 24px 28px; background: var(--bg); color: var(--text);
+  html { background: var(--bg); min-height: 100%; }
+  body { margin: 0; padding: 20px 26px 28px; color: var(--text);
          font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
          -webkit-user-select: none; user-select: none; }
-  h1 { font-size: 17px; margin: 0 0 2px; font-weight: 600; }
-  .sub { color: var(--muted); margin: 0 0 16px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
-  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted);
-          transition: background .15s, border-color .15s; }
-  .drop.over { background: var(--drop); border-color: var(--accent); color: var(--text); }
-  .files { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; text-align: left; }
-  .file { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 74px; }
-  .file .role { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
-  .file .name { font-weight: 600; word-break: break-all; margin: 2px 0; }
-  .file .meta { color: var(--muted); font-size: 12px; }
+  .hd { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+  .hd svg { width: 54px; height: 54px; flex: none; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+  h1 { font-size: 19px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .sub { margin: 2px 0 0; color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+  .dropwrap { display: grid; grid-template-columns: 1fr 200px 1fr; align-items: center; gap: 18px; }
+  .holewrap { display: flex; justify-content: center; padding: 22px 0; }
+  .hole { width: 176px; height: 176px; border-radius: 50%; display: flex; flex-direction: column; align-items: center;
+          justify-content: center; gap: 10px; text-align: center; color: var(--hole-text); font-size: 12px;
+          background: radial-gradient(#140b05 0 70%, #2d1a0c 86%, #5b3416 100%);
+          box-shadow: 0 0 0 9px var(--ring-gap), 0 0 0 12px var(--ring1), 0 0 0 19px var(--ring-gap), 0 0 0 21px var(--ring2);
+          transition: box-shadow .15s, transform .15s; }
+  .hole span { max-width: 112px; line-height: 1.3; }
+  .hole.over { transform: scale(1.04);
+               box-shadow: 0 0 0 9px var(--ring-gap), 0 0 0 12px var(--accent-hi), 0 0 0 19px var(--ring-gap), 0 0 0 21px var(--accent), 0 0 34px 10px rgba(244,166,80,.45); }
+  .hole button { background: transparent; border: 1px solid rgba(242,214,168,.45); color: var(--hole-text); border-radius: 12px; padding: 3px 12px; }
+  .file { background: var(--card); border: 1px solid var(--card-line); border-radius: 10px; padding: 10px 12px; min-height: 88px; }
+  .file .role { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 700; }
+  .file .name { font-weight: 650; word-break: break-all; margin: 3px 0; }
+  .file .meta { color: var(--muted); font-size: 11.5px; }
   .file .empty { color: var(--muted); font-style: italic; margin-top: 6px; }
   .note { color: var(--warn); font-size: 12px; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .row + .row { margin-top: 10px; }
   .opts { display: grid; grid-template-columns: 150px 1fr; gap: 9px 12px; align-items: center; }
-  .opts .hint { color: var(--muted); font-size: 12px; }
+  .opts .hint, .hint { color: var(--muted); font-size: 11.5px; }
   label { cursor: default; }
-  input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--bg);
-          border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; }
+  input[type=checkbox] { accent-color: var(--accent); }
+  input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--field);
+          border: 1px solid var(--field-line); border-radius: 7px; padding: 4px 8px; }
   input[type=number] { width: 72px; }
-  input[type=text] { width: 220px; -webkit-user-select: text; user-select: text; }
+  input[type=text] { width: 230px; -webkit-user-select: text; user-select: text; }
   input:disabled { opacity: .45; }
-  button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-           padding: 4px 12px; cursor: default; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--btn-line); background: var(--btn); color: var(--btn-text);
+           padding: 4px 13px; cursor: default; }
   button:active { filter: brightness(.92); }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
-                   font-size: 14px; font-weight: 600; padding: 8px 22px; }
-  button:disabled { opacity: .45; }
+  button.primary { background: linear-gradient(var(--accent-hi), var(--accent)); color: var(--go-text); border: none;
+                   font-size: 14px; font-weight: 650; padding: 9px 26px; border-radius: 22px; box-shadow: 0 2px 6px rgba(160,80,20,.35); }
+  button:disabled { opacity: .45; box-shadow: none; }
   .path { color: var(--muted); word-break: break-all; flex: 1; min-width: 200px; }
   #status { margin-left: 6px; color: var(--muted); }
   #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
@@ -55,31 +76,37 @@
             margin: 8px 0 0; color: var(--muted); -webkit-user-select: text; user-select: text; }
   #result h2 { font-size: 14px; margin: 0 0 8px; color: var(--good); }
   #result table { border-collapse: collapse; margin: 6px 0 8px; }
-  #result td { padding: 2px 14px 2px 0; }
+  #result td { padding: 2px 16px 2px 0; }
   #result td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  #result .best td { color: var(--accent); font-weight: 650; }
   .gain { font-weight: 600; }
-  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent);
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--panel-line); border-top-color: var(--accent);
              border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
-<h1>Make pedal IRs from a pickup + mic recording</h1>
-<p class="sub">Drop the DI and mic WAVs from the same take. You get studio and stage IRs: WAV, 24-bit, 48 kHz, 200 ms.</p>
+<div class="hd">
+  <svg viewBox="100 100 824 824" aria-hidden="true"><clipPath id="c"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <g clip-path="url(#c)"><rect width="1024" height="1024" fill="#f0dcb2"/>
+    <circle cx="512" cy="512" r="250" fill="none" stroke="#7b4a20" stroke-width="16"/>
+    <circle cx="512" cy="512" r="226" fill="none" stroke="#3b2210" stroke-width="7" stroke-dasharray="14 10"/>
+    <circle cx="512" cy="512" r="205" fill="#22130a"/>
+    <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512" fill="none" stroke="#f5a94a" stroke-width="26" stroke-linecap="round"/></g></svg>
+  <div><h1>ToneGrain</h1><p class="sub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
+</div>
 
 <div class="panel">
-  <div id="drop" class="drop">
-    Drop both files here, or <button id="browse">Choose files…</button>
-    <div class="files">
-      <div class="file" id="pickupBox"></div>
-      <div class="file" id="micBox"></div>
-    </div>
-    <div class="row" style="margin-top:10px; justify-content:flex-end">
-      <span id="pairMsg" class="note" style="flex:1; text-align:left"></span>
-      <button id="swap">Swap</button>
-      <button id="clear">Clear</button>
-    </div>
+  <div class="dropwrap">
+    <div class="file" id="pickupBox"></div>
+    <div class="holewrap"><div id="drop" class="hole"><span>Drop the DI and mic files here</span><button id="browse">Choose…</button></div></div>
+    <div class="file" id="micBox"></div>
+  </div>
+  <div class="row" style="justify-content:flex-end; margin-top:6px">
+    <span id="pairMsg" class="note" style="flex:1; text-align:left"></span>
+    <button id="swap">Swap</button>
+    <button id="clear">Clear</button>
   </div>
 </div>
 
@@ -104,7 +131,7 @@
       <input type="number" id="air_hz" value="8000" min="2000" max="16000" step="250"> Hz</div>
 
     <label><input type="checkbox" id="keep_level" checked> Keep full level</label>
-    <span class="hint">only used when an IR would clip: a tiny treble phase shift (inaudible) instead of turning it down</span>
+    <span class="hint">if an IR would clip, an inaudible treble phase shift keeps its level</span>
 
     <label><input type="checkbox" id="check" checked> Quality check</label>
     <span class="hint">score the IR on the last quarter of the take, held out (adds a few seconds)</span>
@@ -208,10 +235,10 @@ function showResult(r) {
     html += `<p>Quality check on the last ${Math.round(c.heldout_seconds)} s, held out (distance to the mic; lower is closer):</p>
       <table><tr><td>Raw pickup</td><td class="num">${c.raw_pickup.toFixed(2)} dB</td></tr>
       ${"fitted_eq" in c ? `<tr><td>Fitted EQ</td><td class="num">${c.fitted_eq.toFixed(2)} dB</td></tr>` : ""}
-      <tr><td><b>Pedal IR</b></td><td class="num"><b>${c.pedal_ir.toFixed(2)} dB</b></td></tr></table>`;
+      <tr class="best"><td>Pedal IR</td><td class="num">${c.pedal_ir.toFixed(2)} dB</td></tr></table>`;
   }
   if (r.warnings.length) html += `<details><summary>${r.warnings.length} recording warning(s)</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
-  html += `<p class="hint" style="color:var(--muted)">On the pedal: import with the original offset and set the IR length to 200 ms.</p>`;
+  html += `<p class="hint">On the pedal: import with the original offset and set the IR length to 200 ms.</p>`;
   $("result").innerHTML = html;
   $("result").classList.remove("hidden");
   $("reveal").onclick = () => window.pywebview.api.reveal(files[0] || r.out_dir);
