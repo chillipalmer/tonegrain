@@ -72,7 +72,7 @@ Or run it without building: `pip install -e ".[app]" && tonegrain-app`.
 
 - Import each WAV with the loader's **original** offset, so it doesn't trim or shift the start.
 - Set the loader's IR length to its maximum (200 ms). Shorter settings truncate the filter and lose low end.
-- If the notes give a make-up gain, add that much output level on the loader. Studio and stage are scaled together, so switching between them stays level-matched.
+- IRs keep the trained level (processed as loud as the bypassed pickup). When a filter's first sample would exceed full scale, a treble all-pass (unity gain at every frequency, under 0.1 ms of extra delay above about 10 kHz) spreads it so it fits. Only if that is not enough are both IRs scaled down together, and the notes give the make-up gain.
 - A 200 ms truncation of the default 16384-tap minimum-phase filter is measured against the full filter on every export; on real steel-string takes it scored within about 0.03 dB.
 
 ## Success criterion

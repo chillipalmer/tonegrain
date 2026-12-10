@@ -73,3 +73,18 @@ def test_quality_check_and_notes(pedal_run):
     assert c and c["pedal_ir"] < c["raw_pickup"]
     notes = (pedal_run.out_dir / "05 - notes.txt").read_text()
     assert "9600 samples" in notes and "original offset" in notes
+
+
+def test_fit_peak_keeps_level_and_magnitude(rng):
+    from scipy import signal
+
+    from tonegrain.irpack import fit_peak
+
+    h = rng.standard_normal(4096) * np.exp(-np.arange(4096) / 300) * 0.05
+    h[0] = 1.05  # level-matched minimum-phase filter whose first tap is over full scale
+    y, fc = fit_peak(h, 48000, 10 ** (-0.3 / 20))
+    assert fc is not None and np.max(np.abs(y)) <= 10 ** (-0.3 / 20)
+    _, a = signal.freqz(h, worN=2048)
+    _, b = signal.freqz(y, worN=2048)
+    np.testing.assert_allclose(np.abs(b), np.abs(a), rtol=1e-6)
+    assert fit_peak(h * 0.5, 48000, 10 ** (-0.3 / 20))[1] is None

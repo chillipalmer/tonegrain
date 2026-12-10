@@ -107,6 +107,37 @@ def truncate_ir(h: np.ndarray, taps: int, sample_rate: int) -> tuple[np.ndarray,
                  "worst_hz": round(float(grid[i]))}
 
 
+# ---------------------------------------------------------------- headroom
+
+
+def _allpass(h: np.ndarray, fc: float, sample_rate: int, q: float = 0.7) -> np.ndarray:
+    from scipy import signal
+
+    w = 2 * np.pi * fc / sample_rate
+    a, c = np.sin(w) / (2 * q), np.cos(w)
+    return signal.lfilter([1 - a, -2 * c, 1 + a], [1 + a, -2 * c, 1 - a], h)
+
+
+def fit_peak(h: np.ndarray, sample_rate: int, ceiling: float) -> tuple[np.ndarray, float | None]:
+    """Lower a level-matched IR's peak below ``ceiling`` without changing its magnitude response.
+
+    A minimum-phase filter packs its energy into the first sample, which can
+    land just above full scale. A second-order all-pass high in the treble
+    (unity gain at every frequency) spreads that first sample over a few more,
+    adding well under 0.1 ms of delay and only above about 10 kHz. Returns the
+    IR and the all-pass frequency used, or (h, None) when it already fits or
+    no all-pass helps.
+    """
+    if float(np.max(np.abs(h))) <= ceiling:
+        return h, None
+    for frac in (1 / 3, 1 / 4, 1 / 5):  # 16, 12, 9.6 kHz at 48 kHz
+        fc = frac * sample_rate
+        y = _allpass(h, fc, sample_rate)
+        if float(np.max(np.abs(y))) <= ceiling:
+            return y, fc
+    return h, None
+
+
 # ---------------------------------------------------------------- main entry
 
 
@@ -229,14 +260,18 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     result.warnings += [m[len("warning: "):] for m in msgs if m.startswith("warning: ")]
 
     voicing = opts.voicing()
+    ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
     irs = {}
     for p in profiles:
         h, _, _ = profile_at_rate(p, opts.rate, allow_resample=True, voicing=voicing)
+        h, fc = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
+        if fc:
+            log(f"{p.variant}: peak brought under full scale with a {fc / 1000:.1f} kHz all-pass "
+                "(magnitude unchanged, no level loss)")
         irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate)
         p.save(out_dir / f"{name}{'' if p.variant == 'studio' else '.stage'}{SUFFIX}")
 
-    # one common scale so both IRs fit the fixed-point ceiling and stay level-matched
-    ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
+    # one common scale, only if still needed, so both IRs fit the fixed-point ceiling and stay level-matched
     peak = max(float(np.max(np.abs(h))) for h in irs.values())
     scale = min(1.0, ceiling / peak)
     result.makeup_gain_db = round(float(-20 * np.log10(scale)), 2)
