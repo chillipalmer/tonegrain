@@ -44,8 +44,9 @@ _MIC_WORDS = {"mic", "microphone", "mics", "room", "condenser", "omni", "cardioi
 # ---------------------------------------------------------------- pairing
 
 
-def _tokens(path: str | Path) -> list[str]:
-    return [t for t in re.split(r"[^a-z0-9]+", Path(path).stem.lower()) if t]
+def _tokens(path: str | Path, keep_case: bool = False) -> list[str]:
+    stem = Path(path).stem if keep_case else Path(path).stem.lower()
+    return [t for t in re.split(r"[^A-Za-z0-9]+", stem) if t]
 
 
 def role_of(path: str | Path) -> str | None:
@@ -61,7 +62,7 @@ def role_of(path: str | Path) -> str | None:
 
 def take_label(path: str | Path) -> str:
     """A short name for the take: the file name without the role word, e.g. "07"."""
-    toks = [t for t in _tokens(path) if t not in _PICKUP_WORDS | _MIC_WORDS]
+    toks = [t for t in _tokens(path, keep_case=True) if t.lower() not in _PICKUP_WORDS | _MIC_WORDS]
     return " ".join(toks) or Path(path).stem
 
 

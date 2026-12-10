@@ -21,7 +21,7 @@ def test_pairing_is_order_independent():
     assert pair_files(["x/07 - Mic.wav", "x/07 - DI.wav"]) == pair_files(["x/07 - DI.wav", "x/07 - Mic.wav"])
     p, m = pair_files(["Mic#07.wav", "DI#07.wav"])
     assert p.name == "DI#07.wav" and m.name == "Mic#07.wav"
-    assert take_label("DI#07.wav") == "07"
+    assert take_label("DI#07.wav") == "07" and take_label("Steel 12th - DI.wav") == "Steel 12th"
     with pytest.raises(ValueError):
         pair_files(["a.wav", "b.wav"])
 
