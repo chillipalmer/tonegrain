@@ -473,6 +473,8 @@ const rec = {
           l.mix >= 0.99 ? "Fully filtered" : `Filtered ${Math.round(100 * l.mix)}%, growing as bands settle`;
     if (l.latency_ms) t += (t ? " · " : "") + `about ${l.latency_ms.toFixed(1)} ms delay`;
     if (l.block && document.activeElement !== $("listenBlock")) $("listenBlock").value = String(l.block);
+    $("listenBlock").disabled = !!this.recording;
+    $("listenBlock").title = this.recording ? "Change this between takes" : "Smaller buffers mean less delay but more risk of clicks";
     if (l.underflows) t += ` · ${l.underflows} dropout${l.underflows === 1 ? "" : "s"}`;
     $("listenState").textContent = t;
   },

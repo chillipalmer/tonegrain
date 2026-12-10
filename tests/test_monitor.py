@@ -172,3 +172,26 @@ def test_block_doubles_when_the_computer_cant_keep_up():
     m.block = mon.MAX_BLOCK
     m.underflows = 20
     assert not m.check_health(now=3.5)  # never beyond the cap
+
+
+def test_recording_and_listening_share_one_stream(tmp_path):
+    """The recorder's meters and take keep working while the headphones play."""
+    api = AppApi(settings_file=tmp_path / "s.json")
+    api._backend = b = ListenBackend()
+    created = []
+    orig_stream, orig_input = b.Stream, b.InputStream
+    b.Stream = lambda **kw: created.append("duplex") or orig_stream(**kw)
+    b.InputStream = lambda **kw: created.append("input") or orig_input(**kw)
+    r = api.open_inputs(1, 1, 4, 1)
+    assert r["ok"] and r["listen"]["latency_ms"]
+    time.sleep(0.3)
+    m = api.meters()
+    assert created == ["duplex"]
+    assert m["pickup"]["peak_db"] > -60 and m["mic"]["peak_db"] > -60  # meters see the signal
+    assert np.concatenate(b.out)[:, :2].any()  # and the headphones get it too
+    # changing the buffer between takes reopens the one stream; refused mid-take
+    assert api.set_listen_block(64)["block"] == 64 and created == ["duplex", "duplex"]
+    api._recorder.start_take()
+    assert not api.set_listen_block(32)["ok"]
+    api._recorder.stop_take()
+    api.close_inputs()

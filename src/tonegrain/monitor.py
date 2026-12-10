@@ -117,7 +117,10 @@ def soft_limit(y: np.ndarray, knee: float = 0.8) -> np.ndarray:
 
 
 class Monitor:
-    """A low-latency duplex stream: pickup and mic in, the chosen source out to two outputs."""
+    """Pickup and mic in, the chosen source out to two outputs.
+
+    In the app it rides on the recorder's duplex stream (``host``), so recording and listening
+    share one stream. ``start()`` opens a stream of its own (tests and probes only)."""
 
     def __init__(self, backend, device: int, pickup_channel: int, mic_channel: int,
                  out_channel: int = 0, rate: int = 48000, block: int = BLOCK, latency=LATENCY):
@@ -140,6 +143,7 @@ class Monitor:
         self._health = (time.monotonic(), 0)
         self._started_output = False
         self.stepped_up = 0
+        self.host = None             # a capture.Recorder whose stream feeds process()
 
     # control (any thread)
 
@@ -198,7 +202,13 @@ class Monitor:
                 y += (g0 + (g1 - g0) * ramp) * sig
         return soft_limit(self.volume * y)
 
-    def _callback(self, indata, outdata, frames, time_info, status):
+    def stream_started(self, stream) -> None:
+        lat = getattr(stream, "latency", None)
+        if isinstance(lat, (tuple, list)) and len(lat) == 2:
+            # input + output buffering + one processing block
+            self.latency_ms = round(1000 * (float(lat[0]) + float(lat[1])) + 1000 * self.block / self.rate, 1)
+
+    def process(self, indata, outdata, frames, time_info, status):
         if status and any(getattr(status, k, False) for k in
                           ("output_underflow", "output_overflow", "input_overflow", "input_underflow")):
             self.underflows += 1
@@ -230,12 +240,9 @@ class Monitor:
         n_out = self.out_ch + 2
         self._stream = self._sd.Stream(device=(self.device, self.device), channels=(n_in, n_out),
                                        samplerate=self.rate, blocksize=self.block, dtype="float32",
-                                       latency=self.req_latency, callback=self._callback)
+                                       latency=self.req_latency, callback=self.process)
         self._stream.start()
-        lat = getattr(self._stream, "latency", None)
-        if isinstance(lat, (tuple, list)) and len(lat) == 2:
-            # input + output buffering + one processing block
-            self.latency_ms = round(1000 * (float(lat[0]) + float(lat[1])) + 1000 * self.block / self.rate, 1)
+        self.stream_started(self._stream)
 
     def check_health(self, now: float | None = None) -> bool:
         """Call now and then (the UI's meter poll). Doubles the block if dropouts keep happening.
@@ -243,6 +250,8 @@ class Monitor:
         Returns True if the stream was restarted with a bigger block."""
         now = time.monotonic() if now is None else now
         t0, n0 = self._health
+        if self.host is not None and self.host.taking:
+            return False  # never restart the stream mid-take; dropouts only affect the headphones
         if self.underflows - n0 >= UNDERFLOWS_TO_STEP_UP and self.block < MAX_BLOCK:
             self.rebuild(self.block * 2)
             self.stepped_up += 1
@@ -254,8 +263,13 @@ class Monitor:
 
     def rebuild(self, block: int) -> None:
         """Restart the stream with another block size, keeping the source, level and filter."""
+        if self.host is not None and self.host.taking:
+            raise RuntimeError("can't change the headphone buffer while recording")
         running = self._stream is not None
+        hosted = self.host is not None and self.host._stream is not None
         self.close()
+        if hosted:
+            self.host.close()
         self.block = int(block)
         self.conv = PartitionedConvolver(self.block, MONITOR_TAPS, self.rate)
         self.fade_blocks = self.conv.fade_blocks
@@ -264,6 +278,8 @@ class Monitor:
         self._push()
         if running:
             self.start()
+        if hosted:
+            self.host.monitor()
 
     def close(self) -> None:
         if self._stream is not None:

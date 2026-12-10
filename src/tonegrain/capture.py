@@ -194,7 +194,7 @@ class Recorder:
     every sample until ``stop_take()``.
     """
 
-    def __init__(self, session: Session, backend=None):
+    def __init__(self, session: Session, backend=None, listener=None):
         if session.pickup_channel == session.mic_channel:
             raise ValueError("the pickup and mic must be on different input channels")
         self.session = session
@@ -206,8 +206,24 @@ class Recorder:
         self._taken = 0  # chunks already handed out by new_audio()
         self._overflows = 0
         self._stream = None
+        # Optional headphone monitor (tonegrain.monitor.Monitor). When present, recording and
+        # listening share ONE duplex stream: a second stream on the same device can starve this one.
+        self.listener = listener
+        if listener is not None:
+            listener.host = self
+
+    @property
+    def taking(self) -> bool:
+        return self._chunks is not None
 
     # stream control
+
+    def _duplex_callback(self, indata, outdata, frames, time_info, status):
+        self._callback(indata, frames, time_info, status)  # the take first, untouched
+        try:
+            self.listener.process(indata, outdata, frames, time_info, status)
+        except Exception:  # a monitoring fault must never cost the recording
+            outdata.fill(0)
 
     def _callback(self, indata, frames, time_info, status):
         if status and getattr(status, "input_overflow", False):
@@ -231,13 +247,22 @@ class Recorder:
             # switch the device to our rate; refuse a hidden sample-rate conversion
             extra["extra_settings"] = self._sd.CoreAudioSettings(change_device_parameters=True,
                                                                  fail_if_conversion_required=True)
-        # A fixed, generous block: if headphone monitoring shrinks the interface's buffer to a few
-        # samples, this stream still calls Python only ~47 times a second (instead of thousands),
-        # so it never crowds out the monitor's audio thread. Samples are unaffected.
-        self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
-                                            blocksize=RECORD_BLOCK, dtype="float32", latency="high",
-                                            callback=self._callback, **extra)
+        L = self.listener
+        if L is None:
+            self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
+                                                blocksize=RECORD_BLOCK, dtype="float32", latency="high",
+                                                callback=self._callback, **extra)
+        else:
+            if "extra_settings" in extra:
+                extra["extra_settings"] = (extra["extra_settings"], extra["extra_settings"])
+            if sys.getswitchinterval() > 0.0005:
+                sys.setswitchinterval(0.0005)  # let the audio thread in quickly (default 5 ms > buffer)
+            self._stream = self._sd.Stream(device=(s.device, s.device), channels=(channels, L.out_ch + 2),
+                                           samplerate=s.rate, blocksize=L.block, dtype="float32",
+                                           latency=L.req_latency, callback=self._duplex_callback, **extra)
         self._stream.start()
+        if L is not None:
+            L.stream_started(self._stream)
         actual = int(round(getattr(self._stream, "samplerate", s.rate)))
         if actual != s.rate:
             self.close()
@@ -250,6 +275,13 @@ class Recorder:
                 self._stream.close()
             finally:
                 self._stream = None
+
+    def restart(self) -> None:
+        """Reopen the stream (e.g. a new headphone buffer size). Refused during a take."""
+        if self.taking:
+            raise RuntimeError("can't change the stream while recording")
+        self.close()
+        self.monitor()
 
     # meters
 

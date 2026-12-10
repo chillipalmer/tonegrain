@@ -183,33 +183,39 @@ class AppApi:
 
         ``listen_out`` > 0 also starts headphone monitoring on that output and the next one."""
         self.close_inputs()
+        out = {"ok": True}
         try:
             sess = capture.Session(int(device), int(pickup_channel) - 1, int(mic_channel) - 1)
-            rec = capture.Recorder(sess, self._backend)
-            rec.monitor()
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
-        self._recorder = rec
-        self._settings["inputs"] = {"device": int(device), "pickup_channel": int(pickup_channel),
-                                    "mic_channel": int(mic_channel), "listen_out": int(listen_out or 0)}
-        self._save_settings()
-        out = {"ok": True, "rate": sess.rate}
-        if listen_out:
-            from .. import monitor as mon
+            m = None
+            if listen_out:
+                from .. import monitor as mon
 
-            try:
-                m = mon.Monitor(rec._sd, sess.device, sess.pickup_channel, sess.mic_channel,
+                m = mon.Monitor(None, sess.device, sess.pickup_channel, sess.mic_channel,
                                 int(listen_out) - 1, sess.rate,
                                 block=int(self._settings.get("listen_block", mon.BLOCK)),
                                 latency=self._settings.get("listen_latency", mon.LATENCY))
                 m.set_volume_db(float(self._settings.get("listen_volume_db", 0.0)))
                 m.set_source("filtered")
-                m.start()
-                self._monitor = m
-                out["listen"] = m.status()
-            except Exception as e:  # recording still works without it
-                self._monitor = None
+            rec = capture.Recorder(sess, self._backend, listener=m)
+            try:
+                rec.monitor()
+            except Exception as e:
+                if m is None:
+                    raise
+                # recording must still work without headphones
                 out["listen_error"] = f"Headphone listening didn't start: {e}"
+                m = None
+                rec = capture.Recorder(sess, self._backend)
+                rec.monitor()
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        self._recorder, self._monitor = rec, m
+        self._settings["inputs"] = {"device": int(device), "pickup_channel": int(pickup_channel),
+                                    "mic_channel": int(mic_channel), "listen_out": int(listen_out or 0)}
+        self._save_settings()
+        out["rate"] = sess.rate
+        if m is not None:
+            out["listen"] = m.status()
         return out
 
     def set_listen(self, source: str) -> dict:
@@ -225,7 +231,10 @@ class AppApi:
         block = int(block)
         if block not in (16, 32, 64, 128):
             return {"ok": False, "error": "block must be 16, 32, 64 or 128"}
-        self._monitor.rebuild(block)
+        try:
+            self._monitor.rebuild(block)
+        except RuntimeError as e:
+            return {"ok": False, "error": str(e)}
         self._settings["listen_block"] = block
         self._save_settings()
         return {"ok": True, **self._monitor.status()}
@@ -242,9 +251,7 @@ class AppApi:
         if self._run_script is not None and not self._run_script.done.is_set():
             self._run_script.cancel()
             self._run_script.done.wait(2)
-        if self._monitor is not None:
-            self._monitor.close()
-            self._monitor = None
+        self._monitor = None
         if self._recorder is not None:
             self._recorder.close()
             self._recorder = None
