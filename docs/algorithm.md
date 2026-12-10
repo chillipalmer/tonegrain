@@ -36,7 +36,7 @@ With X the pickup and Y the aligned mic, averaged spectra use 32768-sample Hann 
 
 ## 4. Shaping the target response
 
-1. **Smoothing:** 1/24-octave in the power domain by default (`--smoothing`, 0 to disable). On real recordings some smoothing averages out note-to-note variation. On synthetic data it costs a little accuracy.
+1. **Smoothing:** 1/48-octave in the power domain by default (`--smoothing`, 0 to disable). On real recordings some smoothing averages out note-to-note variation. On synthetic data it costs a little accuracy.
 2. **Band limits:** below `--fmin` (40 Hz) and above `--fmax` (18 kHz) the gain at the band edge is held, never extrapolated.
 3. **Reference level:** the power-mean gain weighted by pickup energy, from 40 Hz to 10 kHz. This is the gain the pickup's energy actually sees, so boost and cut limits are relative to the loudness-neutral level.
 4. **Gain limits:** at most +15 dB boost (`--max-boost`) and -48 dB cut (`--max-cut`) relative to the reference. Boost is the risky direction (noise and feedback), so it is the tighter limit.
@@ -52,7 +52,7 @@ The target is interpolated onto a dense grid (at least 16× the filter length, a
 | `linear` | zero-phase magnitude, centred, Tukey(0.5) window, odd length | (taps − 1)/2 (42.7 ms at 4097 taps) | studio and offline only |
 | `measured` | smoothed measured phase where coherence is high, minimum phase elsewhere, pre-delay to hold pre-ringing | `--pre-delay` (64 samples) | research comparison |
 
-**Filter length is not latency.** A 4096-tap minimum-phase filter has essentially zero algorithmic delay; length costs only compute and memory. Every profile records a **length sweep** (128 to 4096 taps) with magnitude error and energy centroid, so the shortest acceptable length for a hardware target can be read off rather than guessed. On the synthetic guitar, 4096 taps fits within 0.8 dB RMS, while 1024 taps is about 3 dB RMS because a 21 ms filter can't hold a 100 Hz body mode.
+**Filter length is not latency.** A minimum-phase filter has essentially zero algorithmic delay at any length; length costs only compute and memory. The default is **16384 taps** (341 ms). On a steel-string guitar, held-out LSD over 8 tests was 4.43 dB at 2048 taps, 4.10 at 4096, 3.79 at 8192 and 3.77 at 16384. The body's low modes ring for a long time, and a short filter can't hold them. With the finer 1/48-octave smoothing it reached 3.73, and the lead over the fitted EQ grew from 0.53 to 0.90 dB. On the cavaquinho length barely matters (5.41 → 5.38), so the longer default is better or equal on both instruments tested. Many hardware IR loaders accept only 1024 to 4096 taps. For those, `export-ir --taps` truncates with a fade and reports the error. Every profile records a **length sweep** (128 to 16384 taps) with magnitude error and energy centroid, so the shortest acceptable length for a hardware target can be read off rather than guessed. On the synthetic guitar, 4096 taps fits within 0.8 dB RMS, while 1024 taps is about 3 dB RMS because a 21 ms filter can't hold a 100 Hz body mode.
 
 **Normalisation:** by default the filter is scaled so the processed training pickup has the same RMS as the unprocessed pickup (`--normalisation pickup_rms`). That makes profile switching level-safe. The gain applied is recorded. `none` keeps the raw mic-to-pickup gain ratio, which depends on preamp settings.
 
