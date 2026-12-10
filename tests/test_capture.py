@@ -174,6 +174,9 @@ class _ScriptedRecorder:
             self.blocks.append((960, self.level_at(self._last)))
         return self.blocks[start:]
 
+    def new_audio(self):
+        return None
+
     def stop_take(self):
         return np.zeros(1), np.zeros(1), 0
 
@@ -205,3 +208,100 @@ def test_steps_hold_until_enough_playing():
     # never plays: moves on at the cap (60 % longer)
     rep = _run_fake(lambda t: noise)
     assert rep[1]["seconds"] == pytest.approx(16, abs=0.2) and rep[2]["seconds"] == pytest.approx(8, abs=0.2)
+
+
+# ---------------------------------------------------------------- band coverage and top-ups
+
+from scipy.signal import butter, sosfilt  # noqa: E402
+
+from tonegrain import coverage  # noqa: E402
+
+RATE = 48000
+
+
+def _pair(seconds, seed=0, wobble_from=None):
+    """White-noise 'pickup' and a fixed-EQ 'mic'. With ``wobble_from`` the mic's top octaves
+    swing by +/-6 dB between alternate 3 s chunks, as an unsettled band would."""
+    rng = np.random.default_rng(seed)
+    n = int(seconds * RATE)
+    p = 0.05 * rng.standard_normal(n)
+    lo = sosfilt(butter(2, 2000, "low", fs=RATE, output="sos"), p)
+    hi = sosfilt(butter(4, 5000, "high", fs=RATE, output="sos"), p)
+    g = np.ones(n)
+    if wobble_from is not None:
+        t = np.arange(n) / RATE
+        g = np.where((t >= wobble_from) & ((t // 3).astype(int) % 2 == 1), 4.0, 1.0)
+    return np.stack([p, lo + 0.5 * p + hi * g], axis=1)
+
+
+def test_coverage_settles_on_steady_playing():
+    c = coverage.BandCoverage(RATE)
+    x = _pair(20)
+    c.feed(x[:RATE], None)  # opening second: not playing yet, skipped
+    assert c.active_seconds == 0
+    c.feed(x[RATE:], 1e-3)
+    s = c.summary()
+    assert s["complete"] and s["learned"] == s["needed"] >= 18
+    assert c.weakest_region() is None
+
+
+def test_coverage_finds_the_unsettled_region():
+    c = coverage.BandCoverage(RATE)
+    c.feed(_pair(30, wobble_from=0), 1e-3)
+    s = c.summary()
+    assert not s["complete"] and min(s["weak_hz"]) >= 2500
+    assert c.weakest_region().key == "air"
+    # quiet bands are not asked for
+    c2 = coverage.BandCoverage(RATE)
+    x = _pair(12)
+    x[:, 1] = sosfilt(butter(8, 1000, "low", fs=RATE, output="sos"), x[:, 1])
+    c2.feed(x, 1e-3)
+    states = {b["hz"]: b["state"] for b in c2.bands()}
+    assert states[10079.0] == "quiet" and c2.summary()["complete"]
+
+
+class _AudioRecorder(_ScriptedRecorder):
+    """Like _ScriptedRecorder, but also hands out the audio itself."""
+
+    def __init__(self, audio, clock):
+        self.audio, self._sent = audio, 0
+        lv = lambda t: float(np.sqrt(np.mean(audio[int(t * RATE) - 960:int(t * RATE), 0] ** 2)))
+        super().__init__(lv, clock)
+
+    def new_audio(self):
+        end = min(int(self.clock() * RATE), len(self.audio))
+        out, self._sent = self.audio[self._sent:end], end
+        return out if len(out) else None
+
+
+def _run_topup(audio):
+    t = [0.0]
+    clock = lambda: t[0]
+    sleep = lambda dt: t.__setitem__(0, t[0] + dt)
+    steps = [capture.Step(2, "quiet", "", silent=True, kind="noise"), capture.Step(20, "play", ""),
+             capture.Step(4, "Let it ring", "", kind="ring"),
+             capture.Step(1, "still", "", silent=True, kind="still")]
+    run = capture.ScriptRun(_AudioRecorder(audio, clock), steps, clock=clock, sleep=sleep, rate=RATE)
+    run.recorder.start_take()
+    run._t0 = run._step_t0 = 0.0
+    run._run()
+    return run
+
+
+def test_topups_only_when_bands_are_unsettled():
+    quiet = np.zeros((2 * RATE, 2))
+    run = _run_topup(np.concatenate([quiet + 1e-5, _pair(80)]))
+    assert run.topups == 0 and [s.kind for s in run.steps] == ["noise", "play", "ring", "still"]
+    assert run.step_report[1]["bands_learned"].split("/")[0] == run.step_report[1]["bands_learned"].split("/")[1]
+
+    run = _run_topup(np.concatenate([quiet + 1e-5, _pair(80, wobble_from=0)]))
+    assert run.topups == capture.MAX_TOPUPS
+    kinds = [s.kind for s in run.steps]
+    assert kinds == ["noise", "play", "topup", "topup", "ring", "still"]
+    assert run.steps[2].title == "More sparkle"
+    assert [r["seconds"] for r in run.step_report[2:4]] == [pytest.approx(15, abs=0.1)] * 2
+
+    # the gap closes during the first top-up: it ends early and no second one is added
+    run = _run_topup(np.concatenate([quiet + 1e-5, _pair(22, wobble_from=0), _pair(60, seed=1)]))
+    assert run.topups == 1
+    assert capture.TOPUP_MIN_SECONDS <= run.step_report[2]["seconds"] < 15

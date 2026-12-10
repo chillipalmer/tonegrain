@@ -284,15 +284,23 @@ class AppApi:
         notes = [n for key, label in (("pickup", "Pickup"), ("mic", "Mic"))
                  if levels[key]["noise_rms_db"] is not None and levels[key]["peak_db"] is not None
                  for n in [capture.noise_check(levels[key]["noise_rms_db"], levels[key]["peak_db"], label)] if n]
+        cov = run.coverage.summary()
+        if cov["needed"] and not cov["complete"]:
+            hz = ", ".join(f"{h / 1000:.1f} kHz" if h >= 1000 else f"{h:.0f} Hz" for h in cov["weak_hz"])
+            notes.append(f"Learned {cov['learned']} of {cov['needed']} frequency bands; still settling: {hz}. "
+                         "The IRs are usable; a longer take (2 minutes) would firm these up.")
+        coverage = {k: cov[k] for k in ("learned", "needed", "complete", "weak_hz", "active_seconds")}
+        coverage["topups"] = run.topups
+        coverage["bands"] = [{k: b[k] for k in ("hz", "state", "uncertainty_db")} for b in cov["bands"]]
         self._take_info = {"raw": [str(p_path), str(m_path)], "levels": levels, "notes": notes,
-                           "steps": run.step_report}
+                           "steps": run.step_report, "coverage": coverage}
         try:
             import json as _json
 
             (raw_dir / "take.json").write_text(_json.dumps({
                 "instrument": opts.instrument, "microphone": opts.microphone, "rate": rate,
                 "inputs": self._settings.get("inputs"), "overflows": overflows,
-                "levels": levels, "steps": run.step_report}, indent=2) + "\n")
+                "levels": levels, "steps": run.step_report, "coverage": coverage}, indent=2) + "\n")
         except OSError:
             pass
         self._notify("take_done", {**self._take_info, "problems": problems})

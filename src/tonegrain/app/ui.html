@@ -107,6 +107,14 @@
   .stage .next { color: var(--muted); margin-top: 4px; }
   .prog { height: 6px; border-radius: 3px; background: rgba(0,0,0,.18); overflow: hidden; margin-top: 12px; }
   .prog div { height: 100%; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); }
+  .bands { display: flex; gap: 3px; align-items: flex-end; height: 34px; max-width: 460px; margin: 16px auto 0; }
+  .bands i { flex: 1; border-radius: 2px; background: rgba(0,0,0,.14); height: 30%; transition: height .4s, background .4s; }
+  .bands i.ok { background: var(--good); height: 100%; }
+  .bands i.weak { background: var(--accent); }
+  .bands i.quiet { background: transparent; border: 1px dashed var(--card-line); height: 20%; }
+  .bandaxis { display: flex; justify-content: space-between; max-width: 460px; margin: 3px auto 0; }
+  .stage .extra { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+                  color: var(--go-text); background: var(--accent); border-radius: 9px; padding: 2px 9px; margin-bottom: 4px; }
   .rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #d23a2a; margin-right: 6px; animation: blink 1s infinite; }
   @keyframes blink { 50% { opacity: .25; } }
   .hidden { display: none !important; }
@@ -164,11 +172,14 @@
   <div id="recStage" class="hidden">
     <div class="stage">
       <div><span class="rec-dot"></span><span class="hint" id="recClock"></span></div>
+      <div id="sExtra" class="extra hidden">Extra, to fill a gap</div>
       <div class="big" id="sTitle"></div>
       <div class="detail" id="sDetail"></div>
       <div class="count" id="sCount"></div>
       <div class="next" id="sNext"></div>
       <div class="prog"><div id="sProg" style="width:0"></div></div>
+      <div class="bands" id="sBands" title="How settled each frequency band of the filter is"></div>
+      <div class="bandaxis hint"><span>low</span><span id="sBandsLbl">What the app has learned</span><span>high</span></div>
     </div>
     <div class="row" style="justify-content:center;margin-top:10px"><button id="recCancel">Cancel</button></div>
   </div>
@@ -475,6 +486,8 @@ const rec = {
 
   showScript(s) {
     $("sTitle").textContent = s.title;
+    $("sExtra").classList.toggle("hidden", !s.topup);
+    this.showBands(s.coverage);
     $("sDetail").textContent = s.detail;
     $("sCount").textContent = s.extended ? "…" : Math.ceil(s.step_left);
     const soon = s.next && s.step_left <= 3 && !s.extended;
@@ -485,6 +498,23 @@ const rec = {
     $("sProg").style.width = (100 * s.elapsed / s.total) + "%";
     const left = Math.max(0, Math.ceil(s.total - s.elapsed));
     $("recClock").textContent = s.extended ? "Recording · keep going" : `Recording · about ${left} s left`;
+  },
+
+  showBands(c) {
+    if (!c) return;
+    const box = $("sBands");
+    if (box.children.length !== c.bands.length)
+      box.innerHTML = c.bands.map(() => "<i></i>").join("");
+    c.bands.forEach((b, i) => {
+      const el = box.children[i];
+      el.className = b.state === "learning" ? "" : b.state;
+      if (b.state === "weak") el.style.height = Math.max(25, Math.min(85, 85 - 20 * (b.uncertainty_db - 1))) + "%";
+      else el.style.height = "";
+      const hz = b.hz >= 1000 ? (b.hz / 1000).toFixed(1) + " kHz" : b.hz + " Hz";
+      el.title = hz + (b.state === "ok" ? ": learned" : b.state === "weak" ? ": still settling"
+                 : b.state === "quiet" ? ": little energy, not needed" : ": listening");
+    });
+    $("sBandsLbl").textContent = c.needed ? `Learned ${c.learned} of ${c.needed} bands` : "What the app has learned";
   },
 
   onTakeDone(d) {
