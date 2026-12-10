@@ -80,8 +80,8 @@ typedef struct { unsigned long size; int hostApiType; unsigned long version; uns
 
 #define paFloat32 ((PaSampleFormat)0x00000001)
 #define paNonInterleaved ((PaSampleFormat)0x80000000)
-#define paClipOff ((PaStreamFlags)0x00000002)
-#define paDitherOff ((PaStreamFlags)0x00000004)
+#define paClipOff ((PaStreamFlags)0x00000001)
+#define paDitherOff ((PaStreamFlags)0x00000002)
 #define paInputUnderflow 0x1
 #define paInputOverflow 0x2
 #define paOutputUnderflow 0x4
