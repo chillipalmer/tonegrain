@@ -31,6 +31,7 @@ rm -rf build/app dist/ToneGrain.app
 "$V/pyinstaller" --noconfirm --clean --windowed \
   --name ToneGrain \
   --osx-bundle-identifier local.tonegrain.app \
+  --icon "$ROOT/mac/ToneGrain.icns" \
   --workpath build/app --distpath dist --specpath build/app \
   --add-data "$ROOT/src/tonegrain/app/ui.html:tonegrain/app" \
   --collect-all _soundfile_data \

@@ -179,6 +179,7 @@ class AppApi:
             air_db=num("air_db") if raw.get("air_on") else None,
             air_hz=num("air_hz") if raw.get("air_on") else None,
             check_holdout=bool(raw.get("check", True)),
+            keep_level=bool(raw.get("keep_level", True)),
         )
 
     def make(self, raw_options: dict) -> dict:

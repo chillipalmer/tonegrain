@@ -63,3 +63,8 @@ def test_single_files_and_bad_input(tmp_path):
     st = api.set_files([str(tmp_path / "take 1.wav"), str(tmp_path / "take 2.wav")])
     assert "warning" in st  # names don't say which is which; order kept
     assert st["files"]["pickup"]["error"]  # missing file is reported, not raised
+
+
+def test_keep_level_option_maps_through():
+    assert AppApi.options_from({}).keep_level is True
+    assert AppApi.options_from({"keep_level": False}).keep_level is False

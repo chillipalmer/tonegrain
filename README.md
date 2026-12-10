@@ -60,6 +60,8 @@ Or run `examples/synthetic_demo.sh`.
 
 `make-irs` also comes as a small desktop app: drop the DI and mic files from one take into the window, pick the options (stage IR, low-cut, quack cut, air, quality check) and press **Make IRs**. The IRs, notes and full-length profiles go to `~/Documents/ToneGrain IRs/<name>/` (changeable). The audio work is the same code as the command line.
 
+The icon source is `mac/icon.svg`; `mac/ToneGrain.icns` is rendered from it.
+
 Build it on the Mac that will run it (Python 3.10 or newer needed; nothing else to install by hand):
 
 ```bash
