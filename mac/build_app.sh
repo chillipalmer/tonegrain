@@ -27,6 +27,12 @@ V=.venv-app/bin
 "$V/python" -m pip install --quiet --upgrade pip
 "$V/python" -m pip install --quiet ".[app]" "pyinstaller>=6"
 
+# the compiled audio engine (recording + headphones without Python on the audio deadline)
+ENGINE=build/engine/libtgengine.dylib
+mkdir -p build/engine
+cc -O3 -std=c11 -shared -fPIC "$ROOT/native/tg_engine.c" -o "$ENGINE" -lm
+echo "compiled $ENGINE"
+
 rm -rf build/app dist/ToneGrain.app
 "$V/pyinstaller" --noconfirm --clean --windowed \
   --name ToneGrain \
@@ -34,6 +40,7 @@ rm -rf build/app dist/ToneGrain.app
   --icon "$ROOT/mac/ToneGrain.icns" \
   --workpath build/app --distpath dist --specpath build/app \
   --add-data "$ROOT/src/tonegrain/app/ui.html:tonegrain/app" \
+  --add-binary "$ROOT/$ENGINE:tonegrain" \
   --collect-all _soundfile_data \
   --collect-all _sounddevice_data \
   --hidden-import sounddevice \

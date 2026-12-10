@@ -42,6 +42,16 @@ FADE_MS = 60.0              # crossfade on any change of filter or source
 SOURCES = ("pickup", "filtered", "mic")
 
 
+def default_block() -> int:
+    """16 samples with the compiled engine (no Python on the audio deadline), else 64."""
+    from . import native
+
+    return NATIVE_BLOCK if native.available() else BLOCK
+
+
+NATIVE_BLOCK = 16
+
+
 class PartitionedConvolver:
     """Uniformly partitioned overlap-save convolution: low latency (one block), long filters.
 
@@ -144,6 +154,8 @@ class Monitor:
         self._started_output = False
         self.stepped_up = 0
         self.host = None             # a capture.Recorder whose stream feeds process()
+        self.engine = None           # native.NativeEngine doing the audio, when it runs
+        self.engine_error: str | None = None
 
     # control (any thread)
 
@@ -152,9 +164,27 @@ class Monitor:
             raise ValueError(f"source must be one of {SOURCES}")
         self.source = source
         self._target = {s: (1.0 if s == source else 0.0) for s in SOURCES}
+        self._send_gains()
+
+    def _send_gains(self) -> None:
+        if self.engine is not None:
+            t = self._target
+            self.engine.set_gains(t["pickup"], t["filtered"], t["mic"], self.volume)
+
+    def attach_engine(self, engine) -> None:
+        """Hand the audio to a compiled engine (or back to Python with None), keeping all settings."""
+        self.engine = engine
+        if engine is not None:
+            self.latency_ms = None
+            info = engine.stream_info()
+            if info:
+                self.latency_ms = round(1000 * (info[0] + info[1]) + 1000 * self.block / self.rate, 1)
+            self._send_gains()
+            self._push()
 
     def set_volume_db(self, db: float) -> None:
         self.volume = 0.0 if db <= -60 else float(10 ** (db / 20))
+        self._send_gains()
 
     def set_learned(self, h: np.ndarray | None, mix: float) -> None:
         """New learned filter (or None to keep the last) and how much of it to hear."""
@@ -175,7 +205,10 @@ class Monitor:
         d = np.zeros(MONITOR_TAPS)
         d[0] = 1.0
         h = d if self._h is None else (1 - self.mix) * d + self.mix * self._pad(self._h)
-        self.conv.set_filter(h)
+        if self.engine is not None:
+            self.engine.set_filter(h)
+        else:
+            self.conv.set_filter(h)
 
     @staticmethod
     def _pad(h: np.ndarray) -> np.ndarray:
@@ -249,6 +282,8 @@ class Monitor:
 
         Returns True if the stream was restarted with a bigger block."""
         now = time.monotonic() if now is None else now
+        if self.engine is not None:
+            self.underflows = self.engine.counters()["output_underflows"]
         t0, n0 = self._health
         if self.host is not None and self.host.taking:
             return False  # never restart the stream mid-take; dropouts only affect the headphones
@@ -290,7 +325,9 @@ class Monitor:
                 self._stream = None
 
     def status(self) -> dict:
-        return {"source": self.source, "mix": round(self.mix, 2), "has_filter": self.has_filter,
+        if self.engine is not None:
+            self.underflows = self.engine.counters()["output_underflows"]
+        return {"engine": "native" if self.engine is not None else "python", "source": self.source, "mix": round(self.mix, 2), "has_filter": self.has_filter,
                 "latency_ms": self.latency_ms, "block": self.block, "underflows": self.underflows, "volume_db": round(20 * np.log10(self.volume), 1)
                 if self.volume > 0 else -60.0}
 

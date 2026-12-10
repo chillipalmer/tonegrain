@@ -192,7 +192,7 @@ class AppApi:
 
                 m = mon.Monitor(None, sess.device, sess.pickup_channel, sess.mic_channel,
                                 int(listen_out) - 1, sess.rate,
-                                block=int(self._settings.get("listen_block", mon.BLOCK)),
+                                block=int(self._settings.get("listen_block", mon.default_block())),
                                 latency=self._settings.get("listen_latency", mon.LATENCY))
                 m.set_volume_db(float(self._settings.get("listen_volume_db", 0.0)))
                 m.set_source("filtered")

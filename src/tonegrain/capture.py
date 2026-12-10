@@ -211,6 +211,11 @@ class Recorder:
         self.listener = listener
         if listener is not None:
             listener.host = self
+        self.engine = None          # native.NativeEngine when the compiled engine runs the stream
+        self._drainer = None
+        self._drain_lock = threading.Lock()
+        self._engine_counts = {"input_overflows": 0, "ring_overflows": 0}
+        self.use_native = True
 
     @property
     def taking(self) -> bool:
@@ -228,7 +233,10 @@ class Recorder:
     def _callback(self, indata, frames, time_info, status):
         if status and getattr(status, "input_overflow", False):
             self._overflows += 1
-        pair = indata[:, [self.session.pickup_channel, self.session.mic_channel]]
+        self._ingest(indata[:, [self.session.pickup_channel, self.session.mic_channel]])
+
+    def _ingest(self, pair: np.ndarray) -> None:
+        """pair: (n, 2) pickup, mic, exactly as the driver delivered them."""
         with self._lock:
             self._meters[0].add(pair[:, 0])
             self._meters[1].add(pair[:, 1])
@@ -247,6 +255,9 @@ class Recorder:
             # switch the device to our rate; refuse a hidden sample-rate conversion
             extra["extra_settings"] = self._sd.CoreAudioSettings(change_device_parameters=True,
                                                                  fail_if_conversion_required=True)
+        L = self.listener
+        if L is not None and self.use_native and self._start_native(L, channels):
+            return
         L = self.listener
         if L is None:
             self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
@@ -268,7 +279,68 @@ class Recorder:
             self.close()
             raise RuntimeError(f"the interface is running at {actual} Hz; set it to {s.rate} Hz")
 
+    def _start_native(self, L, channels: int) -> bool:
+        """Run the stream in the compiled engine. False (and the Python stream is used) if it can't."""
+        from . import native
+        from .monitor import FADE_MS, MONITOR_TAPS
+
+        lib = getattr(self._sd, "_libname", None)
+        if not lib or not native.available():
+            return False
+        s = self.session
+        eng = native.NativeEngine(L.block, MONITOR_TAPS, s.rate, channels, L.out_ch + 2,
+                                  s.pickup_channel, s.mic_channel, L.out_ch, FADE_MS)
+        try:
+            eng.start(lib, s.device, L.req_latency, mac_strict=sys.platform == "darwin")
+        except RuntimeError as e:
+            eng.close()
+            L.engine_error = str(e)
+            return False
+        info = eng.stream_info()
+        if info and int(round(info[2])) != s.rate:
+            eng.close()
+            raise RuntimeError(f"the interface is running at {int(round(info[2]))} Hz; set it to {s.rate} Hz")
+        self.engine = eng
+        self._engine_counts = {"input_overflows": 0, "ring_overflows": 0}
+        L.attach_engine(eng)
+        self._stop_drain = threading.Event()
+        self._drainer = threading.Thread(target=self._drain_loop, daemon=True)
+        self._drainer.start()
+        return True
+
+    def _drain(self) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+        with self._drain_lock:
+            x = eng.read()
+            c = eng.counters()
+            for k in ("input_overflows", "ring_overflows"):
+                if c[k] > self._engine_counts[k]:
+                    self._overflows += c[k] - self._engine_counts[k]
+                    self._engine_counts[k] = c[k]
+            if len(x):
+                self._ingest(x)
+
+    def _drain_loop(self) -> None:
+        while not self._stop_drain.wait(0.005):
+            self._drain()
+
+    @property
+    def native(self) -> bool:
+        return self.engine is not None
+
     def close(self) -> None:
+        if self.engine is not None:
+            self._stop_drain.set()
+            if self._drainer is not None:
+                self._drainer.join(1)
+            self.engine.stop()
+            self._drain()
+            if self.listener is not None:
+                self.listener.attach_engine(None)
+            self.engine.close()
+            self.engine = None
         if self._stream is not None:
             try:
                 self._stream.stop()
@@ -313,6 +385,7 @@ class Recorder:
 
     def take_audio(self) -> tuple[np.ndarray, np.ndarray]:
         """A copy of everything recorded so far in the current take (pickup, mic)."""
+        self._drain()
         with self._lock:
             chunks = list(self._chunks or [])
         if not chunks:
@@ -330,6 +403,7 @@ class Recorder:
         return np.concatenate(new)
 
     def stop_take(self) -> tuple[np.ndarray, np.ndarray, int]:
+        self._drain()  # everything the engine has captured up to now
         with self._lock:
             chunks, self._chunks = self._chunks or [], None
             overflows = self._overflows
