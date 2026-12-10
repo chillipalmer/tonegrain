@@ -31,7 +31,7 @@ import time
 
 import numpy as np
 
-BLOCK = 16                  # samples per processing block (0.33 ms at 48 kHz); sets the added delay
+BLOCK = 64                  # samples per processing block (1.3 ms at 48 kHz); smaller can tick (Python timing)
 MAX_BLOCK = 128             # if the computer can't keep up, the block doubles up to this
 LATENCY = 0.0               # ask the driver for its smallest buffer (about 2 ms each way on a fast interface)
 UNDERFLOWS_TO_STEP_UP = 2   # this many dropouts within STEP_UP_WINDOW_S doubles the block
