@@ -26,11 +26,14 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+from .coverage import BandCoverage
+
 CAPTURE_RATE = 48000
 CLIP_DBFS = -0.5          # a peak at or above this counts as a clip
 TARGET_PEAK_DBFS = -9.0   # aim for loud playing to peak here
 OK_PEAK_RANGE = (-15.0, -5.0)
 MIN_RANGE_DB = 40.0       # loud peaks should sit this far above the noise floor
+RECORD_BLOCK = 1024       # samples per recording callback (21 ms); the take is unchanged by it
 
 
 def _db(x: float) -> float:
@@ -46,6 +49,7 @@ class Step:
     title: str
     detail: str
     silent: bool = False
+    kind: str = "play"   # noise, play, ring, still or topup
 
 
 def playing_script(minutes: float = 1.0) -> list[Step]:
@@ -57,7 +61,8 @@ def playing_script(minutes: float = 1.0) -> list[Step]:
     """
     s = max(0.5, float(minutes))
     return [
-        Step(6, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True),
+        Step(6, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True,
+             kind="noise"),
         Step(10 * s, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck."),
         Step(10 * s, "Single notes, loud", "Now play single notes hard, high to low, open strings and up the neck."),
         Step(10 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
@@ -65,8 +70,8 @@ def playing_script(minutes: float = 1.0) -> list[Step]:
         Step(10 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
         Step(8 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
         Step(12 * s, "Play like on stage", "A bit of a song, at the dynamics you play live. End on a full chord."),
-        Step(8, "Let it ring", "Let the last chord ring out completely. Don't touch the strings."),
-        Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True),
+        Step(8, "Let it ring", "Let the last chord ring out completely. Don't touch the strings.", kind="ring"),
+        Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True, kind="still"),
     ]
 
 
@@ -128,6 +133,7 @@ def list_inputs(backend=None) -> list[dict]:
         if d["max_input_channels"] >= 1:
             out.append({"index": i, "name": d["name"], "channels": int(d["max_input_channels"]),
                         "default_rate": float(d["default_samplerate"]),
+                        "outputs": int(d.get("max_output_channels", 0)),
                         "usable": d["max_input_channels"] >= 2})
     return out
 
@@ -188,7 +194,7 @@ class Recorder:
     every sample until ``stop_take()``.
     """
 
-    def __init__(self, session: Session, backend=None):
+    def __init__(self, session: Session, backend=None, listener=None):
         if session.pickup_channel == session.mic_channel:
             raise ValueError("the pickup and mic must be on different input channels")
         self.session = session
@@ -197,15 +203,40 @@ class Recorder:
         self._meters = [_Meter(), _Meter()]
         self._chunks: list[np.ndarray] | None = None
         self._block_levels: list[tuple[int, float]] = []  # (frames, pickup RMS) per block, during a take
+        self._taken = 0  # chunks already handed out by new_audio()
         self._overflows = 0
         self._stream = None
+        # Optional headphone monitor (tonegrain.monitor.Monitor). When present, recording and
+        # listening share ONE duplex stream: a second stream on the same device can starve this one.
+        self.listener = listener
+        if listener is not None:
+            listener.host = self
+        self.engine = None          # native.NativeEngine when the compiled engine runs the stream
+        self._drainer = None
+        self._drain_lock = threading.Lock()
+        self._engine_counts = {"input_overflows": 0, "ring_overflows": 0}
+        self.use_native = True
+
+    @property
+    def taking(self) -> bool:
+        return self._chunks is not None
 
     # stream control
+
+    def _duplex_callback(self, indata, outdata, frames, time_info, status):
+        self._callback(indata, frames, time_info, status)  # the take first, untouched
+        try:
+            self.listener.process(indata, outdata, frames, time_info, status)
+        except Exception:  # a monitoring fault must never cost the recording
+            outdata.fill(0)
 
     def _callback(self, indata, frames, time_info, status):
         if status and getattr(status, "input_overflow", False):
             self._overflows += 1
-        pair = indata[:, [self.session.pickup_channel, self.session.mic_channel]]
+        self._ingest(indata[:, [self.session.pickup_channel, self.session.mic_channel]])
+
+    def _ingest(self, pair: np.ndarray) -> None:
+        """pair: (n, 2) pickup, mic, exactly as the driver delivered them."""
         with self._lock:
             self._meters[0].add(pair[:, 0])
             self._meters[1].add(pair[:, 1])
@@ -224,21 +255,105 @@ class Recorder:
             # switch the device to our rate; refuse a hidden sample-rate conversion
             extra["extra_settings"] = self._sd.CoreAudioSettings(change_device_parameters=True,
                                                                  fail_if_conversion_required=True)
-        self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
-                                            dtype="float32", latency="high", callback=self._callback, **extra)
+        L = self.listener
+        if L is not None and self.use_native and self._start_native(L, channels):
+            return
+        L = self.listener
+        if L is None:
+            self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
+                                                blocksize=RECORD_BLOCK, dtype="float32", latency="high",
+                                                callback=self._callback, **extra)
+        else:
+            if "extra_settings" in extra:
+                extra["extra_settings"] = (extra["extra_settings"], extra["extra_settings"])
+            if sys.getswitchinterval() > 0.0005:
+                sys.setswitchinterval(0.0005)  # let the audio thread in quickly (default 5 ms > buffer)
+            self._stream = self._sd.Stream(device=(s.device, s.device), channels=(channels, L.out_ch + 2),
+                                           samplerate=s.rate, blocksize=L.block, dtype="float32",
+                                           latency=L.req_latency, callback=self._duplex_callback, **extra)
         self._stream.start()
+        if L is not None:
+            L.stream_started(self._stream)
         actual = int(round(getattr(self._stream, "samplerate", s.rate)))
         if actual != s.rate:
             self.close()
             raise RuntimeError(f"the interface is running at {actual} Hz; set it to {s.rate} Hz")
 
+    def _start_native(self, L, channels: int) -> bool:
+        """Run the stream in the compiled engine. False (and the Python stream is used) if it can't."""
+        from . import native
+        from .monitor import FADE_MS, MONITOR_TAPS
+
+        lib = getattr(self._sd, "_libname", None)
+        if not lib or not native.available():
+            return False
+        s = self.session
+        eng = native.NativeEngine(L.block, MONITOR_TAPS, s.rate, channels, L.out_ch + 2,
+                                  s.pickup_channel, s.mic_channel, L.out_ch, FADE_MS)
+        try:
+            eng.start(lib, s.device, L.req_latency, mac_strict=sys.platform == "darwin")
+        except RuntimeError as e:
+            eng.close()
+            L.engine_error = str(e)
+            return False
+        info = eng.stream_info()
+        if info and int(round(info[2])) != s.rate:
+            eng.close()
+            raise RuntimeError(f"the interface is running at {int(round(info[2]))} Hz; set it to {s.rate} Hz")
+        self.engine = eng
+        self._engine_counts = {"input_overflows": 0, "ring_overflows": 0}
+        L.attach_engine(eng)
+        self._stop_drain = threading.Event()
+        self._drainer = threading.Thread(target=self._drain_loop, daemon=True)
+        self._drainer.start()
+        return True
+
+    def _drain(self) -> None:
+        eng = self.engine
+        if eng is None:
+            return
+        with self._drain_lock:
+            x = eng.read()
+            c = eng.counters()
+            for k in ("input_overflows", "ring_overflows"):
+                if c[k] > self._engine_counts[k]:
+                    self._overflows += c[k] - self._engine_counts[k]
+                    self._engine_counts[k] = c[k]
+            if len(x):
+                self._ingest(x)
+
+    def _drain_loop(self) -> None:
+        while not self._stop_drain.wait(0.005):
+            self._drain()
+
+    @property
+    def native(self) -> bool:
+        return self.engine is not None
+
     def close(self) -> None:
+        if self.engine is not None:
+            self._stop_drain.set()
+            if self._drainer is not None:
+                self._drainer.join(1)
+            self.engine.stop()
+            self._drain()
+            if self.listener is not None:
+                self.listener.attach_engine(None)
+            self.engine.close()
+            self.engine = None
         if self._stream is not None:
             try:
                 self._stream.stop()
                 self._stream.close()
             finally:
                 self._stream = None
+
+    def restart(self) -> None:
+        """Reopen the stream (e.g. a new headphone buffer size). Refused during a take."""
+        if self.taking:
+            raise RuntimeError("can't change the stream while recording")
+        self.close()
+        self.monitor()
 
     # meters
 
@@ -260,6 +375,7 @@ class Recorder:
     def start_take(self) -> None:
         with self._lock:
             self._chunks = []
+            self._taken = 0
             self._block_levels = []
             self._overflows = 0
 
@@ -267,7 +383,27 @@ class Recorder:
         with self._lock:
             return self._block_levels[start:]
 
+    def take_audio(self) -> tuple[np.ndarray, np.ndarray]:
+        """A copy of everything recorded so far in the current take (pickup, mic)."""
+        self._drain()
+        with self._lock:
+            chunks = list(self._chunks or [])
+        if not chunks:
+            return np.zeros(0, np.float32), np.zeros(0, np.float32)
+        data = np.concatenate(chunks)
+        return data[:, 0], data[:, 1]
+
+    def new_audio(self) -> np.ndarray | None:
+        """Samples recorded since the last call, ``(n, 2)`` (pickup, mic), or None if none."""
+        with self._lock:
+            if not self._chunks or self._taken >= len(self._chunks):
+                return None
+            new = self._chunks[self._taken:]
+            self._taken = len(self._chunks)
+        return np.concatenate(new)
+
     def stop_take(self) -> tuple[np.ndarray, np.ndarray, int]:
+        self._drain()  # everything the engine has captured up to now
         with self._lock:
             chunks, self._chunks = self._chunks or [], None
             overflows = self._overflows
@@ -303,6 +439,9 @@ ACTIVE_ABOVE_NOISE_DB = 12.0   # a block counts as playing when this far above t
 ACTIVE_FLOOR_DBFS = -60.0      # ...and above this absolute level
 ACTIVE_FRACTION = 0.7          # a step wants this share of its length as actual playing
 MAX_EXTENSION = 0.6            # and may run this much longer to get it
+MAX_TOPUPS = 2                 # extra targeted steps when some bands are still unsettled
+TOPUP_SECONDS = 15.0           # longest a top-up runs
+TOPUP_MIN_SECONDS = 6.0        # a top-up ends early once every band is learned, after this long
 
 
 class ScriptRun:
@@ -313,6 +452,12 @@ class ScriptRun:
     the noise floor measured in the silent opening). If the player paused or
     played below the noise, the step holds for up to 60% longer, showing a
     "keep going" prompt, then moves on regardless.
+
+    Meanwhile every playing frame feeds a :class:`~tonegrain.coverage.BandCoverage`.
+    Before the ring-out, if some frequency bands are still unsettled, up to
+    two short top-up steps are added that ask for the kind of playing that
+    feeds them (low notes, mid-neck notes, bright picking, crisp strums). A
+    top-up ends as soon as everything is learned.
     """
 
     def __init__(self, recorder: Recorder, steps: list[Step], clock=time.monotonic, sleep=time.sleep,
@@ -333,6 +478,9 @@ class ScriptRun:
         self._seen_blocks = 0
         self._active_frames = 0
         self.step_report: list[dict] = []
+        self.steps = list(steps)
+        self.coverage = BandCoverage(self.rate)
+        self.topups = 0
 
     @property
     def total_seconds(self) -> float:
@@ -344,6 +492,9 @@ class ScriptRun:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _absorb_levels(self) -> None:
+        audio = self.recorder.new_audio()
+        if audio is not None and len(audio):
+            self.coverage.feed(audio, self._threshold)
         new = self.recorder.block_levels(self._seen_blocks)
         self._seen_blocks += len(new)
         step = self.steps[self.index] if self.index < len(self.steps) else None
@@ -359,15 +510,25 @@ class ScriptRun:
 
     def _advance(self, now: float) -> None:
         st = self.steps[self.index]
-        self.step_report.append({"title": st.title, "seconds": round(now - self._step_t0, 1),
+        cov = self.coverage.summary()
+        self.step_report.append({"title": st.title, "kind": st.kind, "seconds": round(now - self._step_t0, 1),
                                  "active_seconds": round(self._active_frames / self.rate, 1),
-                                 "extended": self._extended})
+                                 "extended": self._extended,
+                                 "bands_learned": f"{cov['learned']}/{cov['needed']}"})
         if st.silent and self._threshold is None:
             self._set_threshold()
         self.index += 1
         self._step_t0 = now
         self._active_frames = 0
         self._extended = False
+        nxt = self.steps[self.index] if self.index < len(self.steps) else None
+        if nxt is not None and nxt.kind == "ring" and st.kind in ("play", "topup") \
+                and self.topups < MAX_TOPUPS and not self._cancel.is_set():
+            region = self.coverage.weakest_region()
+            if region is not None:
+                self.topups += 1
+                self.steps.insert(self.index, Step(TOPUP_SECONDS, region.title,
+                                                   region.detail + " End on a full chord.", kind="topup"))
 
     def _run(self) -> None:
         while not self._cancel.is_set() and self.index < len(self.steps):
@@ -376,9 +537,14 @@ class ScriptRun:
             now = self._clock()
             st = self.steps[self.index]
             t = now - self._step_t0
+            if st.kind == "topup":
+                # ends early once every band is learned (checked after the minimum), else at its length
+                if t >= st.seconds or (t >= TOPUP_MIN_SECONDS and self.coverage.summary()["complete"]):
+                    self._advance(now)
+                continue
             if t < st.seconds:
                 continue
-            if st.silent:
+            if st.silent or st.kind == "ring":  # a ring-out decays below 'playing' by design
                 self._advance(now)
                 continue
             enough = self._active_frames / self.rate >= ACTIVE_FRACTION * st.seconds
@@ -402,7 +568,7 @@ class ScriptRun:
         if i >= len(self.steps):
             return {"index": i, "count": len(self.steps), "title": "Done", "detail": "", "silent": True,
                     "step_left": 0, "elapsed": round(total, 1), "total": round(total, 1), "next": None,
-                    "extended": False}
+                    "extended": False, "topup": False, "coverage": self.coverage.summary()}
         st = self.steps[i]
         t = self._clock() - self._step_t0
         nxt = self.steps[i + 1] if i + 1 < len(self.steps) else None
@@ -413,4 +579,5 @@ class ScriptRun:
                 "silent": st.silent, "step_left": round(max(0.0, st.seconds - t), 1),
                 "elapsed": round(done_before + min(t, st.seconds), 1), "total": round(total, 1),
                 "next": nxt.title if nxt else None, "extended": self._extended,
-                "active": round(self._active_frames / self.rate, 1)}
+                "active": round(self._active_frames / self.rate, 1),
+                "topup": st.kind == "topup", "coverage": self.coverage.summary()}
