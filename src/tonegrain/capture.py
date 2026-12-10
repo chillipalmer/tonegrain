@@ -196,6 +196,7 @@ class Recorder:
         self._lock = threading.Lock()
         self._meters = [_Meter(), _Meter()]
         self._chunks: list[np.ndarray] | None = None
+        self._block_levels: list[tuple[int, float]] = []  # (frames, pickup RMS) per block, during a take
         self._overflows = 0
         self._stream = None
 
@@ -210,6 +211,8 @@ class Recorder:
             self._meters[1].add(pair[:, 1])
             if self._chunks is not None:
                 self._chunks.append(np.array(pair, dtype=np.float32, copy=True))
+                x = pair[:, 0].astype(np.float64)
+                self._block_levels.append((len(x), float(np.sqrt(np.mean(x ** 2))) if len(x) else 0.0))
 
     def monitor(self) -> None:
         if self._stream is not None:
@@ -257,7 +260,12 @@ class Recorder:
     def start_take(self) -> None:
         with self._lock:
             self._chunks = []
+            self._block_levels = []
             self._overflows = 0
+
+    def block_levels(self, start: int = 0) -> list[tuple[int, float]]:
+        with self._lock:
+            return self._block_levels[start:]
 
     def stop_take(self) -> tuple[np.ndarray, np.ndarray, int]:
         with self._lock:
@@ -291,17 +299,40 @@ def noise_and_peaks(pickup: np.ndarray, mic: np.ndarray, rate: int, steps: list[
     return out
 
 
-class ScriptRun:
-    """Times the guided take on a worker thread; the UI polls ``status()``."""
+ACTIVE_ABOVE_NOISE_DB = 12.0   # a block counts as playing when this far above the silent opening
+ACTIVE_FLOOR_DBFS = -60.0      # ...and above this absolute level
+ACTIVE_FRACTION = 0.7          # a step wants this share of its length as actual playing
+MAX_EXTENSION = 0.6            # and may run this much longer to get it
 
-    def __init__(self, recorder: Recorder, steps: list[Step], clock=time.monotonic, sleep=time.sleep):
+
+class ScriptRun:
+    """Runs the guided take on a worker thread; the UI polls ``status()``.
+
+    Silent steps run for their set length. A playing step moves on once it has
+    lasted its set length **and** captured enough actual playing (blocks above
+    the noise floor measured in the silent opening). If the player paused or
+    played below the noise, the step holds for up to 60% longer, showing a
+    "keep going" prompt, then moves on regardless.
+    """
+
+    def __init__(self, recorder: Recorder, steps: list[Step], clock=time.monotonic, sleep=time.sleep,
+                 rate: int | None = None):
         self.recorder, self.steps = recorder, steps
+        self.rate = rate or recorder.session.rate
         self._clock, self._sleep = clock, sleep
         self._t0 = None
         self._cancel = threading.Event()
         self.done = threading.Event()
         self.result: tuple[np.ndarray, np.ndarray, int] | None = None
         self.cancelled = False
+        self.index = 0
+        self._step_t0 = 0.0
+        self._extended = False
+        self._threshold: float | None = None
+        self._noise_levels: list[float] = []
+        self._seen_blocks = 0
+        self._active_frames = 0
+        self.step_report: list[dict] = []
 
     @property
     def total_seconds(self) -> float:
@@ -309,12 +340,52 @@ class ScriptRun:
 
     def start(self) -> None:
         self.recorder.start_take()
-        self._t0 = self._clock()
+        self._t0 = self._step_t0 = self._clock()
         threading.Thread(target=self._run, daemon=True).start()
 
+    def _absorb_levels(self) -> None:
+        new = self.recorder.block_levels(self._seen_blocks)
+        self._seen_blocks += len(new)
+        step = self.steps[self.index] if self.index < len(self.steps) else None
+        for frames, lv in new:
+            if step is not None and step.silent and self._threshold is None:
+                self._noise_levels.append(lv)
+            elif self._threshold is not None and lv >= self._threshold:
+                self._active_frames += frames
+
+    def _set_threshold(self) -> None:
+        noise = float(np.median(self._noise_levels)) if self._noise_levels else 0.0
+        self._threshold = max(noise * 10 ** (ACTIVE_ABOVE_NOISE_DB / 20), 10 ** (ACTIVE_FLOOR_DBFS / 20))
+
+    def _advance(self, now: float) -> None:
+        st = self.steps[self.index]
+        self.step_report.append({"title": st.title, "seconds": round(now - self._step_t0, 1),
+                                 "active_seconds": round(self._active_frames / self.rate, 1),
+                                 "extended": self._extended})
+        if st.silent and self._threshold is None:
+            self._set_threshold()
+        self.index += 1
+        self._step_t0 = now
+        self._active_frames = 0
+        self._extended = False
+
     def _run(self) -> None:
-        while not self._cancel.is_set() and self.elapsed() < self.total_seconds:
+        while not self._cancel.is_set() and self.index < len(self.steps):
             self._sleep(0.05)
+            self._absorb_levels()
+            now = self._clock()
+            st = self.steps[self.index]
+            t = now - self._step_t0
+            if t < st.seconds:
+                continue
+            if st.silent:
+                self._advance(now)
+                continue
+            enough = self._active_frames / self.rate >= ACTIVE_FRACTION * st.seconds
+            if enough or t >= st.seconds * (1 + MAX_EXTENSION):
+                self._advance(now)
+            else:
+                self._extended = True
         self.result = self.recorder.stop_take()
         self.cancelled = self._cancel.is_set()
         self.done.set()
@@ -326,16 +397,20 @@ class ScriptRun:
         return 0.0 if self._t0 is None else self._clock() - self._t0
 
     def status(self) -> dict:
-        t = self.elapsed()
-        acc = 0.0
-        for i, s in enumerate(self.steps):
-            if t < acc + s.seconds:
-                nxt = self.steps[i + 1] if i + 1 < len(self.steps) else None
-                return {"index": i, "count": len(self.steps), "title": s.title, "detail": s.detail,
-                        "silent": s.silent, "step_left": round(acc + s.seconds - t, 1),
-                        "elapsed": round(t, 1), "total": round(self.total_seconds, 1),
-                        "next": nxt.title if nxt else None}
-            acc += s.seconds
-        return {"index": len(self.steps), "count": len(self.steps), "title": "Done", "detail": "",
-                "silent": True, "step_left": 0, "elapsed": round(t, 1), "total": round(self.total_seconds, 1),
-                "next": None}
+        i = min(self.index, len(self.steps))
+        total = self.total_seconds
+        if i >= len(self.steps):
+            return {"index": i, "count": len(self.steps), "title": "Done", "detail": "", "silent": True,
+                    "step_left": 0, "elapsed": round(total, 1), "total": round(total, 1), "next": None,
+                    "extended": False}
+        st = self.steps[i]
+        t = self._clock() - self._step_t0
+        nxt = self.steps[i + 1] if i + 1 < len(self.steps) else None
+        done_before = sum(s.seconds for s in self.steps[:i])
+        return {"index": i, "count": len(self.steps), "title": st.title,
+                "detail": ("Keep going: the app needs a little more playing for this step. " if self._extended else "")
+                          + st.detail,
+                "silent": st.silent, "step_left": round(max(0.0, st.seconds - t), 1),
+                "elapsed": round(done_before + min(t, st.seconds), 1), "total": round(total, 1),
+                "next": nxt.title if nxt else None, "extended": self._extended,
+                "active": round(self._active_frames / self.rate, 1)}
