@@ -116,3 +116,21 @@ def test_low_coherence_bands_follow_the_energy_ratio_not_a_cut():
     assert np.median(est.coherence[hi]) < 0.4  # premise: genuinely low coherence
     ratio_db = 10 * np.log10(np.median(est.syy[hi] / est.sxx[hi]))
     assert np.median(resp.magnitude_db[hi]) == pytest.approx(ratio_db, abs=1.5)
+
+
+def test_low_coherence_fallback_keeps_a_narrow_body_peak_in_place():
+    """A strong, narrow resonance in a low-coherence region must not be smeared onto its neighbours."""
+    from tonegrain.estimate import EstimateSettings, TransferEstimate, design_response
+    sr = 48000
+    f = np.linspace(0, sr / 2, 16385)
+    true_db = 15.0 * np.exp(-0.5 * (np.log2(np.maximum(f, 1) / 196.0) / 0.03) ** 2)  # +15 dB, ~1/12 octave wide
+    sxx = np.ones_like(f)
+    syy = 10 ** (true_db / 10)
+    coh = np.full_like(f, 0.1)  # low coherence: the energy-ratio fallback decides the magnitude
+    syx = np.sqrt(coh * sxx * syy).astype(complex)
+    est = TransferEstimate(f, syx / sxx, coh, sxx, syy, sr, syx, 1e-12)
+    r = design_response(est, EstimateSettings())
+    i160 = int(np.argmin(np.abs(f - 160)))
+    i196 = int(np.argmin(np.abs(f - 196)))
+    assert r.magnitude_db[i160] - true_db[i160] < 1.5
+    assert r.magnitude_db[i196] - true_db[i196] > -4.0

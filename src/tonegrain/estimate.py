@@ -49,7 +49,7 @@ class EstimateSettings:
     coherence_weight: float = 1.0
     coherence_low: float = 0.3  # below: fully use the broad curve
     coherence_high: float = 0.7  # above: fully use the fine estimate
-    fallback_octaves: float = 1.0 / 3.0  # smoothing of the energy-ratio fallback curve
+    fallback_octaves: float = 1.0 / 12.0  # smoothing of the energy-ratio fallback curve (narrow enough to keep body peaks in place)
     smoothing_octaves: float = 1.0 / 24.0  # fractional-octave smoothing; 0 disables
     fmin_hz: float = 40.0  # below: hold the gain at fmin
     fmax_hz: float = 18000.0  # above: hold the gain at fmax
