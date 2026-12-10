@@ -71,6 +71,8 @@ The raw recording is kept losslessly (32-bit float mono WAVs, straight from the 
 
 The quality check scores the exported 24-bit IR, not the internal filter, on 2 s slices held back from training; the alignment and filter come only from the rest of the take. When an earlier recorded take has the same instrument and microphone, the app also scores the new IRs on it. That take was never used for training, so it is the fairest score. Both checks also report how the IR scores if the loader's IR-length setting plays only its first 100 or 40 ms.
 
+The **Library** tab lists every set of IRs in the Save to folder, grouped by instrument, with scores, notes and a star for the one on your pedal. Opening one shows its results and Listen and compare again. **Remake** re-exports a take with the current IR options as a new version in `<take>/versions/`, leaving the original IRs untouched.
+
 The icon source is `mac/icon.svg`; `mac/ToneGrain.icns` is rendered from it.
 
 Build it on the Mac that will run it (Python 3.10 or newer needed; nothing else to install by hand):

@@ -209,6 +209,22 @@
   .resnotes p { margin: 4px 0; }
   .foot { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
   .foot button:not(.primary) { border-radius: 20px; padding: 8px 18px; font-weight: 650; }
+  .lib .grp { margin-bottom: 14px; }
+  .lib .grp h3 { margin: 0 0 6px; font: 700 17px Georgia, serif; }
+  .lib .take { display: grid; grid-template-columns: 26px 1fr auto; gap: 2px 10px; align-items: center; padding: 7px 10px;
+               border: 1px solid var(--card-line); background: var(--card); border-radius: 10px; margin-bottom: 6px; cursor: default; }
+  .lib .take.ver { margin-left: 30px; }
+  .lib .take.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .lib .take .t { font-weight: 650; }
+  .lib .take .m { color: var(--muted); font-size: 11.5px; grid-column: 2; }
+  .lib .take .sc { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; grid-row: 1 / span 2; grid-column: 3; }
+  .lib .take .sc b { color: var(--accent); }
+  .lib .star { border: none; background: transparent; font-size: 17px; padding: 0; color: var(--muted); grid-row: 1 / span 2; }
+  .lib .star.on { color: var(--accent); }
+  .lib .empty { color: var(--muted); font-style: italic; }
+  .libbar { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
+  .libbar textarea { flex: 1; min-width: 260px; min-height: 44px; font: inherit; color: var(--text); background: var(--field);
+                     border: 1px solid var(--field-line); border-radius: 8px; padding: 6px 8px; resize: vertical; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -223,7 +239,7 @@
   <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
 </div>
 
-<div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button></div>
+<div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
 
 <div class="panel" id="recordMode">
   <div class="steps"><div id="st1" class="on">Inputs</div><div id="st2">Levels</div><div id="st3">Record</div><div id="st4">Done</div></div>
@@ -322,6 +338,22 @@
     <span id="pairMsg" class="note" style="flex:1; text-align:left"></span>
     <button id="swap">Swap</button>
     <button id="clear">Clear</button>
+  </div>
+</div>
+
+<div class="panel hidden lib" id="libraryMode">
+  <div class="row" style="margin-bottom:10px"><span class="hint" style="flex:1">Every set of IRs in your Save to folder, by instrument. Click one to see its scores and listen again. ★ marks the one on your pedal.</span>
+    <button id="libRefresh">Refresh</button></div>
+  <div id="libList"></div>
+  <div id="libDetail" class="hidden">
+    <div class="libbar">
+      <textarea id="libNotes" placeholder="Notes: mic position, strings, room, what you thought…"></textarea>
+      <div style="display:flex; flex-direction:column; gap:6px">
+        <button id="libFav">★ Mark as on my pedal</button>
+        <button id="libRemake" class="primary">Remake with IR options below</button>
+      </div>
+    </div>
+    <div class="hint" id="libMsg"></div>
   </div>
 </div>
 
@@ -686,6 +718,7 @@ window.app = {
     else if (event === "log") log(data);
     else if (event === "done") {
       setStatus("Done.", "");
+      if (Lib.remaking) { Lib.remaking = false; Lib.load(data.out_dir); return; }
       showResult(data);
       window.pywebview.api.state().then(render);
     } else if (event === "take_done") {
@@ -694,6 +727,7 @@ window.app = {
       rec.reset("Recording cancelled. Nothing was saved.");
     } else if (event === "failed") {
       setStatus("Failed: " + data, "bad");
+      if (Lib.remaking) { Lib.remaking = false; $("libMsg").textContent = "Remaking failed: " + data; $("libRemake").disabled = false; }
       $("logWrap").open = true;
       if (rec.inputsOpen && !rec.recording) rec.reset("Making the IRs failed: " + data);
       window.pywebview.api.state().then(render);
@@ -701,6 +735,74 @@ window.app = {
   },
 };
 
+
+
+// ---------------------------------------------------------------- library
+const Lib = {
+  data: null, sel: null, remaking: false,
+  async load(select) {
+    const api = window.pywebview.api;
+    const r = await api.library_list();
+    this.data = r;
+    this.draw();
+    const pick = select || this.sel;
+    if (pick && this.find(pick)) this.open(pick); else { this.sel = null; $("libDetail").classList.add("hidden"); $("result").classList.add("hidden"); }
+  },
+  find(path) {
+    for (const g of (this.data || {}).groups || []) for (const t of g.takes) for (const e of [t, ...t.versions]) if (e.path === path) return e;
+    return null;
+  },
+  row(e, ver) {
+    const s = e.scores || {};
+    const fair = s.other_ir != null ? `<div>on take ${esc(String(s.other_take))}: <b>${s.other_ir.toFixed(1)}</b> vs EQ ${s.other_eq != null ? s.other_eq.toFixed(1) : "–"}</div>` : "";
+    const own = s.ir != null ? `<div>IR <b>${s.ir.toFixed(1)}</b> · EQ ${s.eq != null ? s.eq.toFixed(1) : "–"} · pickup ${s.raw != null ? s.raw.toFixed(1) : "–"} dB</div>` : `<div class="hint">no score</div>`;
+    const meta = [e.created, e.microphone, e.settings].filter(Boolean).map(esc).join(" · ");
+    return `<div class="take${ver ? " ver" : ""}${e.path === this.sel ? " sel" : ""}" data-p="${esc(e.path)}">
+      <button class="star${e.favourite ? " on" : ""}" data-fav="${esc(e.path)}" title="${e.favourite ? "On my pedal" : "Mark as on my pedal"}">${e.favourite ? "★" : "☆"}</button>
+      <span class="t">${esc(e.name)}</span><div class="sc">${own}${fair}</div>
+      <span class="m">${meta}${e.notes ? " · " + esc(e.notes.split("\n")[0].slice(0, 80)) : ""}</span></div>`;
+  },
+  draw() {
+    const gs = (this.data || {}).groups || [];
+    $("libList").innerHTML = gs.length ? gs.map(g => `<div class="grp"><h3>${esc(g.instrument)}</h3>${g.takes.map(t => this.row(t) + t.versions.map(v => this.row(v, true)).join("")).join("")}</div>`).join("")
+      : `<p class="empty">No IRs yet in ${esc((this.data || {}).root || "the Save to folder")}.</p>`;
+    $("libList").querySelectorAll(".take").forEach(el => el.onclick = e => { if (!e.target.dataset.fav) this.open(el.dataset.p); });
+    $("libList").querySelectorAll(".star").forEach(b => b.onclick = async () => {
+      const e = this.find(b.dataset.fav);
+      await window.pywebview.api.library_favourite(b.dataset.fav, !e.favourite);
+      this.load();
+    });
+  },
+  async open(path) {
+    this.sel = path;
+    $("libList").querySelectorAll(".take").forEach(el => el.classList.toggle("sel", el.dataset.p === path));
+    const r = await window.pywebview.api.library_open(path);
+    if (!r.ok) { $("libMsg").textContent = r.error; return; }
+    const e = r.entry;
+    $("libDetail").classList.remove("hidden");
+    $("libNotes").value = e.notes || "";
+    $("libNotes").onchange = () => window.pywebview.api.library_notes(path, $("libNotes").value).then(() => this.load());
+    $("libFav").textContent = this.find(path) && this.find(path).favourite ? "★ On my pedal (click to clear)" : "☆ Mark as on my pedal";
+    $("libFav").onclick = async () => { await window.pywebview.api.library_favourite(path, !(this.find(path) || {}).favourite); this.load(); };
+    $("libRemake").disabled = !e.can_remake;
+    $("libMsg").textContent = e.can_remake ? "Remaking keeps these IRs and saves a new version next to them, with the options set below."
+      : "The recording behind these IRs has moved, so they can't be remade.";
+    $("libRemake").onclick = () => this.remake(path);
+    showResult(r.result);
+    $("libraryMode").appendChild($("result"));
+    $("result").classList.remove("panel");
+  },
+  async remake(path) {
+    const o = readOptions();
+    if (!$("optsWrap").open) { $("optsWrap").open = true; $("libMsg").textContent = "Set the options below, then press Remake again."; $("optsWrap").scrollIntoView({behavior: "smooth"}); return; }
+    $("libRemake").disabled = true;
+    const r = await window.pywebview.api.library_remake(path, o);
+    if (!r.started) { $("libMsg").textContent = r.error; $("libRemake").disabled = false; return; }
+    this.remaking = true;
+    $("libMsg").textContent = `Making ${r.name}…`;
+    setStatus("Working…", "");
+  },
+};
 
 // ------------------------------------------------------------------ recording
 const VU = { cx: 280, cy: 300, lo: -40, hi: 0 };
@@ -715,6 +817,7 @@ const rec = {
     this.api = api;
     $("tabRec").onclick = () => this.mode("rec");
     $("tabFiles").onclick = () => this.mode("files");
+    $("tabLib").onclick = () => this.mode("library");
     $("dev").onchange = () => this.fillChannels();
     $("useInputs").onclick = () => this.useInputs();
     $("changeInputs").onclick = () => this.changeInputs();
@@ -732,8 +835,12 @@ const rec = {
   mode(m) {
     $("tabRec").classList.toggle("on", m === "rec");
     $("tabFiles").classList.toggle("on", m === "files");
+    $("tabLib").classList.toggle("on", m === "library");
     $("recordMode").classList.toggle("hidden", m !== "rec");
     $("filesMode").classList.toggle("hidden", m !== "files");
+    $("libraryMode").classList.toggle("hidden", m !== "library");
+    Listen.stop();
+    if (m === "library") Lib.load();
     $("make").classList.toggle("hidden", m !== "files");
     $("result").classList.add("hidden");
     $("optsWrap").open = m === "files";

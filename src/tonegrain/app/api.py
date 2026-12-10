@@ -500,14 +500,74 @@ class AppApi:
                 best = (t, str(di[0]), str(mic[0]))
         return (best[1], best[2]) if best else None
 
-    def _run(self, pickup: Path, mic: Path, opts: PedalIrOptions) -> None:
+    # ---------------------------------------------------------------- library
+
+    def library_list(self) -> dict:
+        from .. import library
+
+        return {"ok": True, "root": str(self.output_dir()), **library.scan(self.output_dir())}
+
+    def library_open(self, path: str) -> dict:
+        from .. import library
+
+        try:
+            r = library.result_of(path)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "result": r, "entry": library.describe(path)}
+
+    def library_notes(self, path: str, notes: str) -> dict:
+        from .. import library
+
+        try:
+            library.set_notes(path, notes)
+        except OSError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def library_favourite(self, path: str, on: bool = True) -> dict:
+        from .. import library
+
+        try:
+            library.set_favourite(self.output_dir(), path, bool(on))
+        except (OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def library_remake(self, path: str, raw_options: dict) -> dict:
+        """Re-export the take behind ``path`` with new options, as a new version beside it."""
+        import json as _json
+
+        from .. import library
+
+        if self._busy:
+            return {"started": False, "error": "Already working."}
+        rec_files = library.recording_of(path)
+        if rec_files is None:
+            return {"started": False, "error": "The recording for these IRs isn't in its folder any more, so they can't be remade."}
+        try:
+            opts = self.options_from(raw_options or {})
+            vdir, name = library.next_version(path)
+        except (TypeError, ValueError) as e:
+            return {"started": False, "error": f"Check the settings: {e}"}
+        sp = next(Path(path).glob("*" + library.SETTINGS_SUFFIX), None)
+        orig = (_json.loads(sp.read_text()).get("options") or {}) if sp else {}
+        opts.name = name
+        opts.instrument = orig.get("instrument") or opts.instrument
+        opts.microphone = orig.get("microphone") or opts.microphone
+        self._busy = True
+        threading.Thread(target=self._run, args=(Path(rec_files[0]), Path(rec_files[1]), opts, vdir),
+                         daemon=True).start()
+        return {"started": True, "name": name}
+
+    def _run(self, pickup: Path, mic: Path, opts: PedalIrOptions, out_root: Path | None = None) -> None:
         if opts.check_holdout and opts.check_take is None:
             try:
                 opts.check_take = self.earlier_take(opts.instrument, opts.microphone, [pickup, mic])
             except OSError:
                 pass
         try:
-            r = make_pedal_irs(pickup, mic, self.output_dir(), opts, log=lambda m: self._notify("log", m))
+            r = make_pedal_irs(pickup, mic, out_root or self.output_dir(), opts, log=lambda m: self._notify("log", m))
         except Exception as e:
             self._busy = False
             self._notify("log", traceback.format_exc())
