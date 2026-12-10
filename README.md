@@ -2,7 +2,7 @@
 
 ToneGrain learns how an acoustic instrument's pickup signal differs from a microphone recording of the same instrument. It turns that difference into a filter (a "profile") that makes the pickup sound more like the miked instrument. The goal is to run profiles live through a stage DI, and later in a studio plugin.
 
-**Status: Phase 1, offline research prototype.** It covers paired-WAV training, alignment, regularised FIR estimation, offline rendering, IR export, evaluation against a fitted-EQ baseline, and a synthetic test suite. There is no GUI, no real-time engine, no hardware support and no neural modelling yet.
+**Status: Phase 1, offline research prototype.** It covers paired-WAV training, alignment, regularised FIR estimation, offline rendering, IR export, evaluation against a fitted-EQ baseline, and a synthetic test suite. There is a minimal desktop app for making pedal IRs, but no real-time engine, no hardware support and no neural modelling yet.
 
 > All results produced by the test suite and the `synth` command are **synthetic**. They show that the maths works (a known filter, delay and polarity are recovered, and silent bands are handled safely). They say nothing yet about how convincing a profile sounds on a real instrument. That needs real captures, held-out evaluation and blind listening. See [docs/limitations.md](docs/limitations.md).
 
@@ -45,6 +45,7 @@ Or run `examples/synthetic_demo.sh`.
 
 | Command | What it does |
 |---|---|
+| `make-irs` | One step for live use: give it a pickup WAV and a mic WAV from the same take and it writes studio and stage IRs for a hardware IR loader with 200 ms user IRs (WAV, 24-bit, 48 kHz, exactly 9600 samples), a notes file with any make-up gain, and a held-out quality check. Roles are guessed from names such as `07 - DI` / `07 - Mic` or `DI#07` / `Mic#07`. |
 | `train` | Builds a profile from one or more paired takes (`--take PICKUP MIC` or `--stereo FILE`, both repeatable). `--stage-variant` also writes `NAME.stage.tgp.json`. `--save-config` and `--config` reproduce a run exactly. |
 | `apply` | Renders a recording through a profile offline (`--method fft\|direct\|partitioned`, `--mix`, `--trim-db`, `--compensate-latency`, `--baseline`). |
 | `export-ir` | Writes the filter as a WAV impulse response for existing convolution hardware or software (`--rate`, `--taps`, `--format`). It also writes a JSON sidecar with latency and any gain offset, and reports the error if you truncate. |
@@ -54,6 +55,25 @@ Or run `examples/synthetic_demo.sh`.
 | `info` | Validates a profile (checksum and schema) and summarises it. |
 
 `tonegrain <command> --help` lists every option.
+
+## Mac app
+
+`make-irs` also comes as a small desktop app: drop the DI and mic files from one take into the window, pick the options (stage IR, low-cut, quack cut, air, quality check) and press **Make IRs**. The IRs, notes and full-length profiles go to `~/Documents/ToneGrain IRs/<name>/` (changeable). The audio work is the same code as the command line.
+
+Build it on the Mac that will run it (Python 3.10 or newer needed; nothing else to install by hand):
+
+```bash
+./mac/build_app.sh --install     # builds dist/ToneGrain.app and copies it to /Applications
+```
+
+Or run it without building: `pip install -e ".[app]" && tonegrain-app`.
+
+### Loading the IRs into a hardware IR loader
+
+- Import each WAV with the loader's **original** offset, so it doesn't trim or shift the start.
+- Set the loader's IR length to its maximum (200 ms). Shorter settings truncate the filter and lose low end.
+- If the notes give a make-up gain, add that much output level on the loader. Studio and stage are scaled together, so switching between them stays level-matched.
+- A 200 ms truncation of the default 16384-tap minimum-phase filter is measured against the full filter on every export; on real steel-string takes it scored within about 0.03 dB.
 
 ## Success criterion
 

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ToneGrain</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7; --panel: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7;
+    --accent: #0a66d8; --accent-text: #fff; --warn: #b25000; --bad: #c4231b; --good: #1f7a33;
+    --drop: #eaf2fd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #1c1c1e; --panel: #2c2c2e; --text: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c;
+            --accent: #3d8bfd; --warn: #ffb35c; --bad: #ff6b61; --good: #5ad17a; --drop: #20324d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 28px; background: var(--bg); color: var(--text);
+         font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+         -webkit-user-select: none; user-select: none; }
+  h1 { font-size: 17px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 14px; text-align: center; color: var(--muted);
+          transition: background .15s, border-color .15s; }
+  .drop.over { background: var(--drop); border-color: var(--accent); color: var(--text); }
+  .files { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; text-align: left; }
+  .file { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-height: 74px; }
+  .file .role { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  .file .name { font-weight: 600; word-break: break-all; margin: 2px 0; }
+  .file .meta { color: var(--muted); font-size: 12px; }
+  .file .empty { color: var(--muted); font-style: italic; margin-top: 6px; }
+  .note { color: var(--warn); font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row + .row { margin-top: 10px; }
+  .opts { display: grid; grid-template-columns: 150px 1fr; gap: 9px 12px; align-items: center; }
+  .opts .hint { color: var(--muted); font-size: 12px; }
+  label { cursor: default; }
+  input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--bg);
+          border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; }
+  input[type=number] { width: 72px; }
+  input[type=text] { width: 220px; -webkit-user-select: text; user-select: text; }
+  input:disabled { opacity: .45; }
+  button { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+           padding: 4px 12px; cursor: default; }
+  button:active { filter: brightness(.92); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent);
+                   font-size: 14px; font-weight: 600; padding: 8px 22px; }
+  button:disabled { opacity: .45; }
+  .path { color: var(--muted); word-break: break-all; flex: 1; min-width: 200px; }
+  #status { margin-left: 6px; color: var(--muted); }
+  #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
+  details summary { color: var(--muted); cursor: default; }
+  pre#log { max-height: 180px; overflow: auto; font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap;
+            margin: 8px 0 0; color: var(--muted); -webkit-user-select: text; user-select: text; }
+  #result h2 { font-size: 14px; margin: 0 0 8px; color: var(--good); }
+  #result table { border-collapse: collapse; margin: 6px 0 8px; }
+  #result td { padding: 2px 14px 2px 0; }
+  #result td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .gain { font-weight: 600; }
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<h1>Make pedal IRs from a pickup + mic recording</h1>
+<p class="sub">Drop the DI and mic WAVs from the same take. You get studio and stage IRs: WAV, 24-bit, 48 kHz, 200 ms.</p>
+
+<div class="panel">
+  <div id="drop" class="drop">
+    Drop both files here, or <button id="browse">Choose files…</button>
+    <div class="files">
+      <div class="file" id="pickupBox"></div>
+      <div class="file" id="micBox"></div>
+    </div>
+    <div class="row" style="margin-top:10px; justify-content:flex-end">
+      <span id="pairMsg" class="note" style="flex:1; text-align:left"></span>
+      <button id="swap">Swap</button>
+      <button id="clear">Clear</button>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="opts">
+    <label for="name">Name</label>
+    <div class="row"><input type="text" id="name" placeholder="take name"><span class="hint">used for the folder and file names</span></div>
+
+    <label><input type="checkbox" id="stage" checked> Stage IR</label>
+    <span class="hint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
+
+    <label><input type="checkbox" id="low_cut_on"> Low-cut</label>
+    <div class="row"><input type="number" id="low_cut_hz" value="80" min="20" max="400" step="5"> Hz
+      <span class="hint">set just below the lowest note</span></div>
+
+    <label><input type="checkbox" id="quack_on"> Quack cut</label>
+    <div class="row"><input type="number" id="quack_cut_db" value="4" min="0.5" max="12" step="0.5"> dB at
+      <input type="number" id="quack_hz" value="1000" min="300" max="5000" step="50"> Hz</div>
+
+    <label><input type="checkbox" id="air_on"> Air</label>
+    <div class="row"><input type="number" id="air_db" value="4" min="0.5" max="12" step="0.5"> dB shelf from
+      <input type="number" id="air_hz" value="8000" min="2000" max="16000" step="250"> Hz</div>
+
+    <label><input type="checkbox" id="check" checked> Quality check</label>
+    <span class="hint">score the IR on the last quarter of the take, held out (adds a few seconds)</span>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="row">
+    <span>Save to</span><span class="path" id="outDir"></span><button id="changeOut">Change…</button>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="primary" id="make" disabled>Make IRs</button>
+    <span id="status"></span>
+  </div>
+  <details id="logWrap"><summary>Details</summary><pre id="log"></pre></details>
+</div>
+
+<div class="panel hidden" id="result"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const OPTION_IDS = ["stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+let current = null;
+let nameTouched = false;
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+
+function fileBox(role, f) {
+  const title = role === "pickup" ? "Pickup (DI)" : "Mic";
+  if (!f) return `<div class="role">${title}</div><div class="empty">not added yet</div>`;
+  if (f.error) return `<div class="role">${title}</div><div class="name">${esc(f.file)}</div><div class="note">Can't read: ${esc(f.error)}</div>`;
+  const bits = {PCM_24: "24-bit", PCM_16: "16-bit", PCM_32: "32-bit", FLOAT: "32-bit float", DOUBLE: "64-bit float"}[f.format] || f.format;
+  const peak = f.peak_dbfs === null ? "silent" : `peak ${f.peak_dbfs} dBFS`;
+  return `<div class="role">${title}</div><div class="name">${esc(f.file)}</div>
+    <div class="meta">${f.seconds} s · ${f.rate / 1000} kHz · ${bits} · ${peak}</div>
+    ${f.notes.map(n => `<div class="note">${esc(n)}</div>`).join("")}`;
+}
+
+function render(st) {
+  current = st;
+  $("pickupBox").innerHTML = fileBox("pickup", st.files.pickup);
+  $("micBox").innerHTML = fileBox("mic", st.files.mic);
+  $("outDir").textContent = st.output_dir;
+  $("pairMsg").textContent = st.error || st.warning || "";
+  $("pairMsg").style.color = st.error ? "var(--bad)" : "";
+  if (!nameTouched && st.suggested_name) $("name").value = st.suggested_name;
+  const ready = st.files.pickup && st.files.mic && !st.files.pickup.error && !st.files.mic.error;
+  $("make").disabled = !ready || st.busy;
+  const lengths = ready ? [st.files.pickup.seconds, st.files.mic.seconds] : null;
+  if (ready && Math.abs(lengths[0] - lengths[1]) > 1) {
+    $("pairMsg").textContent = "The two files differ in length. Make sure they are from the same take.";
+  }
+}
+
+function applyOptions(o) {
+  for (const id of OPTION_IDS) {
+    if (!(id in o)) continue;
+    const el = $(id);
+    if (el.type === "checkbox") el.checked = !!o[id]; else el.value = o[id];
+  }
+  syncEnabled();
+}
+
+function readOptions() {
+  const o = {name: $("name").value};
+  for (const id of OPTION_IDS) { const el = $(id); o[id] = el.type === "checkbox" ? el.checked : el.value; }
+  return o;
+}
+
+function syncEnabled() {
+  $("low_cut_hz").disabled = !$("low_cut_on").checked;
+  $("quack_cut_db").disabled = $("quack_hz").disabled = !$("quack_on").checked;
+  $("air_db").disabled = $("air_hz").disabled = !$("air_on").checked;
+}
+
+function setStatus(text, cls, spin) {
+  $("status").className = cls || "";
+  $("status").innerHTML = (spin ? '<span class="spinner"></span>' : "") + esc(text);
+}
+
+function log(line) {
+  const el = $("log");
+  el.textContent += line + "\n";
+  el.scrollTop = el.scrollHeight;
+  const last = String(line).split("\n")[0];
+  if ($("status").querySelector(".spinner")) setStatus(last.length > 90 ? last.slice(0, 90) + "…" : last, "", true);
+}
+
+function showResult(r) {
+  const files = r.files.filter(f => f.endsWith(".wav") || f.endsWith(".txt"));
+  let html = `<h2>IRs ready</h2>`;
+  html += `<div class="row"><span class="path">${esc(r.out_dir)}</span><button id="reveal">Show in Finder</button></div>`;
+  html += `<table>${files.map(f => `<tr><td>${esc(f.split("/").pop())}</td></tr>`).join("")}</table>`;
+  html += r.makeup_gain_db > 0
+    ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
+    : `<p class="gain">No make-up gain needed: the processed sound is as loud as the bypassed pickup.</p>`;
+  if (r.check) {
+    const c = r.check;
+    html += `<p>Quality check on the last ${Math.round(c.heldout_seconds)} s, held out (distance to the mic; lower is closer):</p>
+      <table><tr><td>Raw pickup</td><td class="num">${c.raw_pickup.toFixed(2)} dB</td></tr>
+      ${"fitted_eq" in c ? `<tr><td>Fitted EQ</td><td class="num">${c.fitted_eq.toFixed(2)} dB</td></tr>` : ""}
+      <tr><td><b>Pedal IR</b></td><td class="num"><b>${c.pedal_ir.toFixed(2)} dB</b></td></tr></table>`;
+  }
+  if (r.warnings.length) html += `<details><summary>${r.warnings.length} recording warning(s)</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+  html += `<p class="hint" style="color:var(--muted)">On the pedal: import with the original offset and set the IR length to 200 ms.</p>`;
+  $("result").innerHTML = html;
+  $("result").classList.remove("hidden");
+  $("reveal").onclick = () => window.pywebview.api.reveal(files[0] || r.out_dir);
+}
+
+window.app = {
+  on(event, data) {
+    if (event === "state") render(data);
+    else if (event === "log") log(data);
+    else if (event === "done") {
+      setStatus("Done.", "");
+      showResult(data);
+      window.pywebview.api.state().then(render);
+    } else if (event === "failed") {
+      setStatus("Failed: " + data, "bad");
+      $("logWrap").open = true;
+      window.pywebview.api.state().then(render);
+    }
+  },
+};
+
+function wire() {
+  const api = window.pywebview.api;
+  const drop = $("drop");
+  let depth = 0;
+  document.addEventListener("dragenter", e => { e.preventDefault(); depth++; drop.classList.add("over"); });
+  document.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; drop.classList.remove("over"); } });
+  document.addEventListener("dragover", e => e.preventDefault());
+  document.addEventListener("drop", e => { e.preventDefault(); depth = 0; drop.classList.remove("over"); });
+  $("browse").onclick = () => api.browse_files().then(render);
+  $("swap").onclick = () => api.swap().then(render);
+  $("clear").onclick = () => { nameTouched = false; $("name").value = ""; api.clear().then(render); };
+  $("changeOut").onclick = () => api.browse_output().then(render);
+  $("name").addEventListener("input", () => { nameTouched = $("name").value.trim() !== ""; });
+  for (const id of ["low_cut_on", "quack_on", "air_on"]) $(id).addEventListener("change", syncEnabled);
+  $("make").onclick = async () => {
+    $("log").textContent = "";
+    $("result").classList.add("hidden");
+    setStatus("Starting…", "", true);
+    $("make").disabled = true;
+    const r = await api.make(readOptions());
+    if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
+  };
+  api.state().then(st => { applyOptions(st.options || {}); render(st); });
+}
+
+syncEnabled();
+if (window.pywebview && window.pywebview.api) wire();
+else window.addEventListener("pywebviewready", wire);
+</script>
+</body>
+</html>
