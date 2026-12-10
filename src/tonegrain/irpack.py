@@ -152,6 +152,7 @@ class PedalIrOptions:
     quack_hz: float | None = None
     air_db: float | None = None
     air_hz: float | None = None
+    keep_level: bool = True  # treble all-pass instead of scaling when the peak would clip
     check_holdout: bool = True  # score on the last quarter before training on everything
     holdout_fraction: float = 0.25
     min_holdout_s: float = 15.0
@@ -171,6 +172,7 @@ class PedalIrResult:
     out_dir: Path
     files: list[Path] = field(default_factory=list)
     makeup_gain_db: float = 0.0
+    peak_fit_hz: dict = field(default_factory=dict)  # variant -> all-pass frequency, where one was used
     truncation: dict = field(default_factory=dict)
     check: dict | None = None
     warnings: list[str] = field(default_factory=list)
@@ -264,8 +266,13 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     irs = {}
     for p in profiles:
         h, _, _ = profile_at_rate(p, opts.rate, allow_resample=True, voicing=voicing)
-        h, fc = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
+        fc = None
+        if opts.keep_level:
+            h, fc = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
+        elif float(np.max(np.abs(h))) > ceiling:
+            log(f"{p.variant}: peak over full scale; level-keeping is off, so the IRs will be scaled down")
         if fc:
+            result.peak_fit_hz[p.variant] = round(fc)
             log(f"{p.variant}: peak brought under full scale with a {fc / 1000:.1f} kHz all-pass "
                 "(magnitude unchanged, no level loss)")
         irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate)
@@ -308,6 +315,11 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              "Loading",
              "  - Import with the loader's original offset. Don't let it trim or shift the start of the IR.",
              "  - Set the loader's IR length to its maximum (200 ms); shorter settings cut the low end.", ""]
+    if r.peak_fit_hz:
+        lines += ["Level",
+                  "  The filter's first sample would have gone over full scale. A treble all-pass",
+                  f"  ({', '.join(f'{v} {hz / 1000:.1f} kHz' for v, hz in r.peak_fit_hz.items())}) spread it instead, so the",
+                  "  level is kept. The tone is unchanged; the treble arrives under 0.1 ms later.", ""]
     if r.makeup_gain_db > 0:
         lines += ["Make-up gain",
                   f"  Both IRs were scaled down by {r.makeup_gain_db:.2f} dB to fit 24-bit without clipping.",

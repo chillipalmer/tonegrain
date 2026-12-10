@@ -90,7 +90,8 @@ def cmd_make_irs(args) -> int:
         pickup, mic = pair_files(args.files)
     opts = PedalIrOptions(name=args.name or "", taps=args.taps, rate=args.rate, stage=not args.no_stage,
                           low_cut_hz=args.low_cut, quack_cut_db=args.quack_cut, quack_hz=args.quack_hz,
-                          air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check)
+                          air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check,
+                          keep_level=not args.scale_to_fit)
     r = make_pedal_irs(pickup, mic, args.out_dir, opts)
     print(f"\nIRs are in {r.out_dir}/")
     if r.makeup_gain_db > 0:
@@ -350,6 +351,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-stage", action="store_true", help="skip the stage IR")
     p.add_argument("--low-cut", type=float, metavar="HZ", help="build a low-cut into both IRs")
     p.add_argument("--no-check", action="store_true", help="skip the held-out quality check (faster)")
+    p.add_argument("--scale-to-fit", action="store_true",
+                   help="if an IR's first sample would clip, scale both IRs down (make-up gain needed) instead of "
+                        "keeping the level with a treble all-pass (the default)")
     _add_voicing_args(p)
     p.set_defaults(func=cmd_make_irs)
 

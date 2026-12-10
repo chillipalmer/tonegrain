@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <linearGradient id="spruce" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3bf"/><stop offset="1" stop-color="#e3c48d"/></linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd79a"/><stop offset="1" stop-color="#f29a3a"/></linearGradient>
+    <radialGradient id="hole" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#1b0f07"/><stop offset=".85" stop-color="#2d1a0c"/><stop offset="1" stop-color="#5b3416"/></radialGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-opacity=".28"/></filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <g clip-path="url(#sq)">
+      <rect width="1024" height="1024" fill="url(#spruce)"/>
+      <g fill="none" stroke="#c99a58" stroke-width="7" opacity=".7">
+        <path d="M0 170 C300 150 700 200 1024 160"/><path d="M0 250 C320 235 690 275 1024 245"/>
+        <path d="M0 800 C300 780 720 830 1024 790"/><path d="M0 880 C320 860 700 905 1024 875"/>
+      </g>
+      <circle cx="512" cy="512" r="250" fill="none" stroke="#7b4a20" stroke-width="16"/>
+      <circle cx="512" cy="512" r="226" fill="none" stroke="#3b2210" stroke-width="7" stroke-dasharray="14 10"/>
+      <circle cx="512" cy="512" r="205" fill="url(#hole)"/>
+      <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512"
+            fill="none" stroke="url(#gold)" stroke-width="22" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

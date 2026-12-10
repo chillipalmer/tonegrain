@@ -103,6 +103,9 @@
     <div class="row"><input type="number" id="air_db" value="4" min="0.5" max="12" step="0.5"> dB shelf from
       <input type="number" id="air_hz" value="8000" min="2000" max="16000" step="250"> Hz</div>
 
+    <label><input type="checkbox" id="keep_level" checked> Keep full level</label>
+    <span class="hint">only used when an IR would clip: a tiny treble phase shift (inaudible) instead of turning it down</span>
+
     <label><input type="checkbox" id="check" checked> Quality check</label>
     <span class="hint">score the IR on the last quarter of the take, held out (adds a few seconds)</span>
   </div>
@@ -123,7 +126,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["keep_level", "stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -195,6 +198,8 @@ function showResult(r) {
   let html = `<h2>IRs ready</h2>`;
   html += `<div class="row"><span class="path">${esc(r.out_dir)}</span><button id="reveal">Show in Finder</button></div>`;
   html += `<table>${files.map(f => `<tr><td>${esc(f.split("/").pop())}</td></tr>`).join("")}</table>`;
+  const fitted = Object.keys(r.peak_fit_hz || {});
+  if (fitted.length) html += `<p>Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
   html += r.makeup_gain_db > 0
     ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
     : `<p class="gain">No make-up gain needed: the processed sound is as loud as the bypassed pickup.</p>`;
