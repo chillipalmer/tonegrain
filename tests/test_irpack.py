@@ -21,7 +21,7 @@ def test_pairing_is_order_independent():
     assert pair_files(["x/07 - Mic.wav", "x/07 - DI.wav"]) == pair_files(["x/07 - DI.wav", "x/07 - Mic.wav"])
     p, m = pair_files(["Mic#07.wav", "DI#07.wav"])
     assert p.name == "DI#07.wav" and m.name == "Mic#07.wav"
-    assert take_label("DI#07.wav") == "07"
+    assert take_label("DI#07.wav") == "07" and take_label("Steel 12th - DI.wav") == "Steel 12th"
     with pytest.raises(ValueError):
         pair_files(["a.wav", "b.wav"])
 
@@ -73,3 +73,19 @@ def test_quality_check_and_notes(pedal_run):
     assert c and c["pedal_ir"] < c["raw_pickup"]
     notes = (pedal_run.out_dir / "05 - notes.txt").read_text()
     assert "9600 samples" in notes and "original offset" in notes
+
+
+def test_fit_peak_keeps_level_and_magnitude(rng):
+    from scipy import signal
+
+    from tonegrain.irpack import fit_peak
+
+    h = np.zeros(8192)  # room for the all-pass tail
+    h[:2048] = rng.standard_normal(2048) * np.exp(-np.arange(2048) / 300) * 0.05
+    h[0] = 1.05  # level-matched minimum-phase filter whose first tap is over full scale
+    y, fc = fit_peak(h, 48000, 10 ** (-0.3 / 20))
+    assert fc is not None and np.max(np.abs(y)) <= 10 ** (-0.3 / 20)
+    _, a = signal.freqz(h, worN=2048)
+    _, b = signal.freqz(y, worN=2048)
+    np.testing.assert_allclose(np.abs(b), np.abs(a), rtol=1e-6)
+    assert fit_peak(h * 0.5, 48000, 10 ** (-0.3 / 20))[1] is None
