@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
-app = ["pywebview>=5"]
+app = ["pywebview>=5", "sounddevice>=0.4.6"]
 
 [project.scripts]
 tonegrain = "tonegrain.cli:main"

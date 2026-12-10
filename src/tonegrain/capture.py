@@ -1,0 +1,339 @@
+"""Built-in recording: sample-locked pickup + mic capture from one audio interface.
+
+Both signals come from **one input stream on one device**, so they share a
+clock and every pair of samples was taken at the same instant. Audio is kept
+as 32-bit float from the driver all the way to disk (lossless for a 24-bit
+converter): no resampling, gain change, dither or normalisation is applied
+to the raw takes.
+
+On macOS the stream asks the driver to switch the device to 48 kHz and fails
+rather than accept a sample-rate conversion. The level check gives advice for
+the interface's gain knobs; it never changes the signal.
+
+The audio backend (``sounddevice``, a PortAudio binding) is imported lazily
+and can be replaced by any object with the same small surface, which is how
+the tests drive this module without hardware.
+"""
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+CAPTURE_RATE = 48000
+CLIP_DBFS = -0.5          # a peak at or above this counts as a clip
+TARGET_PEAK_DBFS = -9.0   # aim for loud playing to peak here
+OK_PEAK_RANGE = (-15.0, -5.0)
+MIN_RANGE_DB = 40.0       # loud peaks should sit this far above the noise floor
+
+
+def _db(x: float) -> float:
+    return float(20 * np.log10(max(x, 1e-10)))
+
+
+# ---------------------------------------------------------------- the playing script
+
+
+@dataclass(frozen=True)
+class Step:
+    seconds: float
+    title: str
+    detail: str
+    silent: bool = False
+
+
+def playing_script(minutes: float = 1.0) -> list[Step]:
+    """What to play, in order. Follows the capture guide's mix of techniques and dynamics.
+
+    The first step is silence for the noise floor. Playing steps scale with
+    ``minutes`` (1 minute of playing by default).
+    """
+    s = max(0.5, float(minutes)) / 1.0
+    return [
+        Step(5, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True),
+        Step(9 * s, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck."),
+        Step(9 * s, "Single notes, loud", "Now play single notes hard, high to low, open strings and up the neck."),
+        Step(9 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
+        Step(9 * s, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one)."),
+        Step(8 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
+        Step(6 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
+        Step(10 * s, "Play like on stage", "A bit of a song, at the dynamics you play live."),
+        Step(2, "Let it ring", "Let the last chord ring out, then stay still.", silent=True),
+    ]
+
+
+# ---------------------------------------------------------------- level analysis
+
+
+@dataclass
+class ChannelLevel:
+    peak_db: float
+    clipped: bool
+
+    def to_dict(self) -> dict:
+        return {"peak_db": round(self.peak_db, 1), "clipped": self.clipped}
+
+
+def level_advice(peak_db: float, clipped: bool, label: str) -> dict:
+    """Advice for one channel after the loud-playing level check."""
+    if clipped:
+        change = TARGET_PEAK_DBFS - peak_db - 3  # the true peak is unknown once clipped; be generous
+        return {"ok": False, "action": "down", "db": round(abs(change)),
+                "text": f"{label} clipped. Turn its gain down by about {abs(change):.0f} dB and check again."}
+    lo, hi = OK_PEAK_RANGE
+    if peak_db < -60:
+        return {"ok": False, "action": "none", "db": 0,
+                "text": f"No signal on the {label.lower()} input. Check the cable, the channel choice and phantom power."}
+    if peak_db > hi:
+        d = peak_db - TARGET_PEAK_DBFS
+        return {"ok": False, "action": "down", "db": round(d),
+                "text": f"{label} is too hot (peaks {peak_db:.1f} dBFS). Turn its gain down by about {d:.0f} dB."}
+    if peak_db < lo:
+        d = TARGET_PEAK_DBFS - peak_db
+        return {"ok": False, "action": "up", "db": round(d),
+                "text": f"{label} is low (peaks {peak_db:.1f} dBFS). Turn its gain up by about {d:.0f} dB."}
+    return {"ok": True, "action": "none", "db": 0, "text": f"{label} level is good (peaks {peak_db:.1f} dBFS)."}
+
+
+def noise_check(noise_rms_db: float, loud_peak_db: float, label: str) -> str | None:
+    rng = loud_peak_db - noise_rms_db
+    if rng < MIN_RANGE_DB:
+        return (f"{label}: only {rng:.0f} dB between the noise floor and your loudest playing "
+                f"(aim for {MIN_RANGE_DB:.0f}+). Check for hum, fans, a noisy cable or a low gain.")
+    return None
+
+
+# ---------------------------------------------------------------- devices
+
+
+def _backend():
+    import sounddevice  # lazy: PortAudio is only needed when recording
+
+    return sounddevice
+
+
+def list_inputs(backend=None) -> list[dict]:
+    """Input devices with at least two channels (both signals must come from one device)."""
+    sd = backend or _backend()
+    out = []
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] >= 1:
+            out.append({"index": i, "name": d["name"], "channels": int(d["max_input_channels"]),
+                        "default_rate": float(d["default_samplerate"]),
+                        "usable": d["max_input_channels"] >= 2})
+    return out
+
+
+# ---------------------------------------------------------------- the recorder
+
+
+@dataclass
+class _Meter:
+    peak: float = 0.0
+    hold: float = 0.0
+    clipped: bool = False
+    sumsq: float = 0.0
+    n: int = 0
+
+    def add(self, x: np.ndarray) -> None:
+        p = float(np.max(np.abs(x))) if x.size else 0.0
+        self.peak = max(self.peak, p)
+        self.hold = max(self.hold, p)
+        self.clipped |= p >= 10 ** (CLIP_DBFS / 20)
+        self.sumsq += float(np.sum(x.astype(np.float64) ** 2))
+        self.n += len(x)
+
+    def take(self) -> dict:
+        """Peak and RMS since the last call (for the meters), plus the held peak."""
+        rms = np.sqrt(self.sumsq / self.n) if self.n else 0.0
+        d = {"peak_db": round(_db(self.peak), 1), "rms_db": round(_db(rms), 1),
+             "hold_db": round(_db(self.hold), 1), "clipped": self.clipped}
+        self.peak, self.sumsq, self.n = 0.0, 0.0, 0
+        return d
+
+    def reset_hold(self) -> None:
+        self.hold, self.clipped = 0.0, False
+
+
+@dataclass
+class Session:
+    device: int
+    pickup_channel: int  # 0-based
+    mic_channel: int     # 0-based
+    rate: int = CAPTURE_RATE
+
+
+@dataclass
+class Recording:
+    pickup: np.ndarray
+    mic: np.ndarray
+    rate: int
+    overflows: int
+    steps: list[Step]
+    step_starts: list[float] = field(default_factory=list)
+
+
+class Recorder:
+    """Opens one input stream and keeps meters running; records on demand.
+
+    ``monitor()`` starts metering only. ``start_take()`` additionally keeps
+    every sample until ``stop_take()``.
+    """
+
+    def __init__(self, session: Session, backend=None):
+        if session.pickup_channel == session.mic_channel:
+            raise ValueError("the pickup and mic must be on different input channels")
+        self.session = session
+        self._sd = backend or _backend()
+        self._lock = threading.Lock()
+        self._meters = [_Meter(), _Meter()]
+        self._chunks: list[np.ndarray] | None = None
+        self._overflows = 0
+        self._stream = None
+
+    # stream control
+
+    def _callback(self, indata, frames, time_info, status):
+        if status and getattr(status, "input_overflow", False):
+            self._overflows += 1
+        pair = indata[:, [self.session.pickup_channel, self.session.mic_channel]]
+        with self._lock:
+            self._meters[0].add(pair[:, 0])
+            self._meters[1].add(pair[:, 1])
+            if self._chunks is not None:
+                self._chunks.append(np.array(pair, dtype=np.float32, copy=True))
+
+    def monitor(self) -> None:
+        if self._stream is not None:
+            return
+        s = self.session
+        channels = max(s.pickup_channel, s.mic_channel) + 1
+        extra = {}
+        if sys.platform == "darwin" and hasattr(self._sd, "CoreAudioSettings"):
+            # switch the device to our rate; refuse a hidden sample-rate conversion
+            extra["extra_settings"] = self._sd.CoreAudioSettings(change_device_parameters=True,
+                                                                 fail_if_conversion_required=True)
+        self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
+                                            dtype="float32", latency="high", callback=self._callback, **extra)
+        self._stream.start()
+        actual = int(round(getattr(self._stream, "samplerate", s.rate)))
+        if actual != s.rate:
+            self.close()
+            raise RuntimeError(f"the interface is running at {actual} Hz; set it to {s.rate} Hz")
+
+    def close(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            finally:
+                self._stream = None
+
+    # meters
+
+    def meters(self) -> dict:
+        with self._lock:
+            return {"pickup": self._meters[0].take(), "mic": self._meters[1].take()}
+
+    def reset_hold(self) -> None:
+        with self._lock:
+            for m in self._meters:
+                m.reset_hold()
+
+    def held(self) -> tuple[ChannelLevel, ChannelLevel]:
+        with self._lock:
+            return tuple(ChannelLevel(_db(m.hold), m.clipped) for m in self._meters)  # type: ignore[return-value]
+
+    # recording
+
+    def start_take(self) -> None:
+        with self._lock:
+            self._chunks = []
+            self._overflows = 0
+
+    def stop_take(self) -> tuple[np.ndarray, np.ndarray, int]:
+        with self._lock:
+            chunks, self._chunks = self._chunks or [], None
+            overflows = self._overflows
+        data = np.concatenate(chunks) if chunks else np.zeros((0, 2), dtype=np.float32)
+        return data[:, 0].copy(), data[:, 1].copy(), overflows
+
+
+def save_take(out_dir: Path, name: str, pickup: np.ndarray, mic: np.ndarray, rate: int) -> tuple[Path, Path]:
+    """Write the raw takes losslessly as 32-bit float mono WAVs (no gain change, no dither)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p, m = out_dir / f"{name} - DI.wav", out_dir / f"{name} - Mic.wav"
+    sf.write(str(p), pickup, rate, subtype="FLOAT")
+    sf.write(str(m), mic, rate, subtype="FLOAT")
+    return p, m
+
+
+def noise_and_peaks(pickup: np.ndarray, mic: np.ndarray, rate: int, steps: list[Step]) -> dict:
+    """Noise floor from the silent opening step and loud peaks from the rest, per channel."""
+    n0 = int(steps[0].seconds * rate) if steps and steps[0].silent else 0
+    skip = int(0.5 * rate)  # ignore the first half-second (settling, the click of the button)
+    out = {}
+    for key, x in (("pickup", pickup), ("mic", mic)):
+        quiet = x[skip:n0] if n0 > skip else x[:0]
+        play = x[n0:]
+        out[key] = {"noise_rms_db": round(_db(float(np.sqrt(np.mean(quiet.astype(np.float64) ** 2)))), 1)
+                    if quiet.size else None,
+                    "peak_db": round(_db(float(np.max(np.abs(play)))), 1) if play.size else None,
+                    "clipped": bool(play.size and np.max(np.abs(play)) >= 10 ** (CLIP_DBFS / 20))}
+    return out
+
+
+class ScriptRun:
+    """Times the guided take on a worker thread; the UI polls ``status()``."""
+
+    def __init__(self, recorder: Recorder, steps: list[Step], clock=time.monotonic, sleep=time.sleep):
+        self.recorder, self.steps = recorder, steps
+        self._clock, self._sleep = clock, sleep
+        self._t0 = None
+        self._cancel = threading.Event()
+        self.done = threading.Event()
+        self.result: tuple[np.ndarray, np.ndarray, int] | None = None
+        self.cancelled = False
+
+    @property
+    def total_seconds(self) -> float:
+        return float(sum(s.seconds for s in self.steps))
+
+    def start(self) -> None:
+        self.recorder.start_take()
+        self._t0 = self._clock()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        while not self._cancel.is_set() and self.elapsed() < self.total_seconds:
+            self._sleep(0.05)
+        self.result = self.recorder.stop_take()
+        self.cancelled = self._cancel.is_set()
+        self.done.set()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    def elapsed(self) -> float:
+        return 0.0 if self._t0 is None else self._clock() - self._t0
+
+    def status(self) -> dict:
+        t = self.elapsed()
+        acc = 0.0
+        for i, s in enumerate(self.steps):
+            if t < acc + s.seconds:
+                nxt = self.steps[i + 1] if i + 1 < len(self.steps) else None
+                return {"index": i, "count": len(self.steps), "title": s.title, "detail": s.detail,
+                        "silent": s.silent, "step_left": round(acc + s.seconds - t, 1),
+                        "elapsed": round(t, 1), "total": round(self.total_seconds, 1),
+                        "next": nxt.title if nxt else None}
+            acc += s.seconds
+        return {"index": len(self.steps), "count": len(self.steps), "title": "Done", "detail": "",
+                "silent": True, "step_left": 0, "elapsed": round(t, 1), "total": round(self.total_seconds, 1),
+                "next": None}

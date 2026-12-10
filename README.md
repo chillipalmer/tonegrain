@@ -58,7 +58,13 @@ Or run `examples/synthetic_demo.sh`.
 
 ## Mac app
 
-`make-irs` also comes as a small desktop app: drop the DI and mic files from one take into the window, pick the options (stage IR, low-cut, quack cut, air, quality check) and press **Make IRs**. The IRs, notes and full-length profiles go to `~/Documents/ToneGrain IRs/<name>/` (changeable). The audio work is the same code as the command line.
+The app records the take itself, so no recording software is needed:
+
+1. **Inputs.** Pick the interface and which inputs carry the pickup (a high-impedance instrument input) and the mic. Both come from one input stream on one interface, so they share a clock and stay sample-locked. The interface is switched to 48 kHz; the app refuses to record through a hidden sample-rate conversion.
+2. **Levels.** Live meters show both inputs. **Check levels** listens to 10 s of your loudest playing and tells you how many dB to turn each gain knob up or down (target: loud peaks around -9 dBFS, within -15 to -5). Nothing is normalised; the app only advises.
+3. **Record.** A guided take of about a minute (or two): 5 s of silence for the noise floor, then soft and loud single notes, soft and loud chords, fingerpicking, muted notes and harmonics, and a bit of a song, following the capture guide. Meters stay live; clipping or dropped audio means the take is not used and you're asked to record again.
+
+The raw recording is kept losslessly (32-bit float mono WAVs, straight from the driver: no gain change, dither or resampling) in `<name>/recording/`, and the IRs are then made automatically. **From files** still accepts DI and mic WAVs recorded elsewhere: drop the DI and mic files from one take into the window, pick the options (stage IR, low-cut, quack cut, air, quality check) and press **Make IRs**. The IRs, notes and full-length profiles go to `~/Documents/ToneGrain IRs/<name>/` (changeable). The audio work is the same code as the command line.
 
 The icon source is `mac/icon.svg`; `mac/ToneGrain.icns` is rendered from it.
 

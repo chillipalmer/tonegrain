@@ -83,6 +83,32 @@
   .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--panel-line); border-top-color: var(--accent);
              border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  .tabs { display: inline-flex; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 20px; padding: 3px; margin-bottom: 14px; }
+  .tabs button { border: none; background: transparent; border-radius: 16px; padding: 5px 16px; color: var(--muted); }
+  .tabs button.on { background: linear-gradient(var(--accent-hi), var(--accent)); color: var(--go-text); font-weight: 650; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .steps div { border-top: 3px solid var(--panel-line); padding-top: 4px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  .steps div.on { border-color: var(--accent); color: var(--text); }
+  .steps div.done { border-color: var(--good); }
+  select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; padding: 3px 6px; }
+  .meters { display: grid; grid-template-columns: 70px 1fr 64px; gap: 8px 10px; align-items: center; margin-top: 12px; }
+  .meter { position: relative; height: 14px; border-radius: 7px; background: rgba(0,0,0,.18); overflow: hidden; }
+  .meter .zone { position: absolute; top: 0; bottom: 0; background: rgba(90,180,90,.28); }
+  .meter .bar { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #5aa35a, #d9b03a 80%, #d9782a); transition: width .06s; }
+  .meter .hold { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
+  .meter.clip { box-shadow: 0 0 0 2px var(--bad); }
+  .mval { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11.5px; text-align: right; }
+  .advice { margin: 8px 0 0; padding: 0; list-style: none; }
+  .advice li { margin: 3px 0; } .advice .good { color: var(--good); } .advice .fix { color: var(--warn); font-weight: 600; }
+  .stage { text-align: center; padding: 14px 6px 6px; }
+  .stage .big { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+  .stage .detail { font-size: 14px; margin: 6px auto 0; max-width: 460px; }
+  .stage .count { font-size: 40px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .stage .next { color: var(--muted); margin-top: 4px; }
+  .prog { height: 6px; border-radius: 3px; background: rgba(0,0,0,.18); overflow: hidden; margin-top: 12px; }
+  .prog div { height: 100%; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); }
+  .rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #d23a2a; margin-right: 6px; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -97,7 +123,54 @@
   <div><h1>ToneGrain</h1><p class="sub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
 </div>
 
-<div class="panel">
+<div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button></div>
+
+<div class="panel" id="recordMode">
+  <div class="steps"><div id="st1" class="on">1 · Inputs</div><div id="st2">2 · Levels</div><div id="st3">3 · Record</div></div>
+
+  <div id="recInputs">
+    <div class="row">
+      <span>Interface</span><select id="dev"></select>
+      <span>Pickup input</span><select id="chP"></select>
+      <span>Mic input</span><select id="chM"></select>
+      <button id="useInputs">Use these</button>
+    </div>
+    <p class="hint" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
+  </div>
+
+  <div class="meters hidden" id="meterBox">
+    <span>Pickup</span><div class="meter" id="mP"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vP">–</span>
+    <span>Mic</span><div class="meter" id="mM"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vM">–</span>
+  </div>
+
+  <div id="recLevels" class="hidden">
+    <div class="row" style="margin-top:12px">
+      <button id="checkLevels">Check levels</button>
+      <span id="lvlStatus" class="hint">Press, then play your loudest for 10 seconds: hard strums and hard single notes.</span>
+    </div>
+    <ul class="advice" id="advice"></ul>
+    <div class="row" style="margin-top:10px">
+      <span>Length</span><select id="minutes"><option value="1">1 minute</option><option value="2">2 minutes</option></select>
+      <button class="primary" id="recStart" disabled>Start recording</button>
+      <button id="changeInputs">Change inputs</button>
+    </div>
+  </div>
+
+  <div id="recStage" class="hidden">
+    <div class="stage">
+      <div><span class="rec-dot"></span><span class="hint" id="recClock"></span></div>
+      <div class="big" id="sTitle"></div>
+      <div class="detail" id="sDetail"></div>
+      <div class="count" id="sCount"></div>
+      <div class="next" id="sNext"></div>
+      <div class="prog"><div id="sProg" style="width:0"></div></div>
+    </div>
+    <div class="row" style="justify-content:center;margin-top:10px"><button id="recCancel">Cancel</button></div>
+  </div>
+  <div id="recMsg" class="hint" style="margin-top:8px"></div>
+</div>
+
+<div class="panel hidden" id="filesMode">
   <div class="dropwrap">
     <div class="file" id="pickupBox"></div>
     <div class="holewrap"><div id="drop" class="hole"><span>Drop the DI and mic files here</span><button id="browse">Choose…</button></div></div>
@@ -225,6 +298,7 @@ function showResult(r) {
   let html = `<h2>IRs ready</h2>`;
   html += `<div class="row"><span class="path">${esc(r.out_dir)}</span><button id="reveal">Show in Finder</button></div>`;
   html += `<table>${files.map(f => `<tr><td>${esc(f.split("/").pop())}</td></tr>`).join("")}</table>`;
+  if (r.recording) html += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
   const fitted = Object.keys(r.peak_fit_hz || {});
   if (fitted.length) html += `<p>Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
   html += r.makeup_gain_db > 0
@@ -251,12 +325,179 @@ window.app = {
     else if (event === "done") {
       setStatus("Done.", "");
       showResult(data);
+      if (rec.inputsOpen) rec.reset("Done. You can record another take, or change the settings and record again.");
       window.pywebview.api.state().then(render);
+    } else if (event === "take_done") {
+      rec.onTakeDone(data);
+    } else if (event === "take_cancelled") {
+      rec.reset("Recording cancelled. Nothing was saved.");
     } else if (event === "failed") {
       setStatus("Failed: " + data, "bad");
       $("logWrap").open = true;
       window.pywebview.api.state().then(render);
     }
+  },
+};
+
+
+// ------------------------------------------------------------------ recording
+const rec = {
+  api: null, devices: [], timer: null, checking: false, recording: false, inputsOpen: false,
+
+  wire(api) {
+    this.api = api;
+    $("tabRec").onclick = () => this.mode("rec");
+    $("tabFiles").onclick = () => this.mode("files");
+    $("dev").onchange = () => this.fillChannels();
+    $("useInputs").onclick = () => this.useInputs();
+    $("changeInputs").onclick = () => this.changeInputs();
+    $("checkLevels").onclick = () => this.checkLevels();
+    $("recStart").onclick = () => this.start();
+    $("recCancel").onclick = () => api.cancel_take();
+    this.mode("rec");
+    this.loadDevices();
+  },
+
+  mode(m) {
+    $("tabRec").classList.toggle("on", m === "rec");
+    $("tabFiles").classList.toggle("on", m === "files");
+    $("recordMode").classList.toggle("hidden", m !== "rec");
+    $("filesMode").classList.toggle("hidden", m !== "files");
+    $("make").classList.toggle("hidden", m !== "files");
+  },
+
+  async loadDevices() {
+    const r = await this.api.list_inputs();
+    this.devices = r.devices || [];
+    if (r.error) { $("recMsg").textContent = r.error; return; }
+    const usable = this.devices.filter(d => d.usable);
+    if (!usable.length) { $("recMsg").textContent = "No interface with two or more inputs found. Connect your interface and reopen the app."; return; }
+    $("dev").innerHTML = usable.map(d => `<option value="${d.index}">${esc(d.name)} (${d.channels} in)</option>`).join("");
+    const saved = r.saved;
+    if (saved && usable.some(d => d.index === saved.device)) $("dev").value = saved.device;
+    this.fillChannels(saved);
+  },
+
+  fillChannels(saved) {
+    const d = this.devices.find(x => x.index === Number($("dev").value));
+    if (!d) return;
+    const opts = Array.from({length: d.channels}, (_, i) => `<option value="${i + 1}">Input ${i + 1}</option>`).join("");
+    $("chP").innerHTML = opts; $("chM").innerHTML = opts;
+    $("chP").value = saved && saved.device === d.index ? saved.pickup_channel : 1;
+    $("chM").value = saved && saved.device === d.index ? saved.mic_channel : 2;
+    $("devHint").textContent = (d.default_rate !== 48000 ? `This interface is set to ${d.default_rate / 1000} kHz; ToneGrain will switch it to 48 kHz. ` : "")
+      + "Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.";
+  },
+
+  async useInputs() {
+    if ($("chP").value === $("chM").value) { $("recMsg").textContent = "Pick two different inputs."; return; }
+    const r = await this.api.open_inputs(Number($("dev").value), Number($("chP").value), Number($("chM").value));
+    if (!r.ok) { $("recMsg").textContent = "Couldn't open the inputs: " + r.error; return; }
+    this.inputsOpen = true;
+    $("recMsg").textContent = "";
+    $("recInputs").classList.add("hidden");
+    $("meterBox").classList.remove("hidden");
+    $("recLevels").classList.remove("hidden");
+    this.stepTo(2);
+    this.poll();
+  },
+
+  async changeInputs() {
+    clearInterval(this.timer); this.timer = null;
+    await this.api.close_inputs();
+    this.inputsOpen = false;
+    $("recInputs").classList.remove("hidden");
+    $("meterBox").classList.add("hidden");
+    $("recLevels").classList.add("hidden");
+    $("advice").innerHTML = ""; $("recStart").disabled = true;
+    this.stepTo(1);
+  },
+
+  stepTo(n) {
+    [1, 2, 3].forEach(i => { $("st" + i).classList.toggle("on", i === n); $("st" + i).classList.toggle("done", i < n); });
+  },
+
+  pct(db) { return Math.max(0, Math.min(100, (db + 60) / 60 * 100)); },
+
+  draw(id, m) {
+    const el = $("m" + id);
+    el.querySelector(".zone").style.left = this.pct(-15) + "%";
+    el.querySelector(".zone").style.width = (this.pct(-5) - this.pct(-15)) + "%";
+    el.querySelector(".bar").style.width = this.pct(m.peak_db) + "%";
+    el.querySelector(".hold").style.left = this.pct(m.hold_db) + "%";
+    el.classList.toggle("clip", m.clipped);
+    $("v" + id).textContent = m.clipped ? "CLIP" : (m.hold_db <= -99 ? "–" : m.hold_db.toFixed(1) + " dB");
+  },
+
+  poll() {
+    if (this.timer) return;
+    this.timer = setInterval(async () => {
+      const r = await this.api.meters();
+      if (!r.open) return;
+      this.draw("P", r.pickup); this.draw("M", r.mic);
+      if (r.script) this.showScript(r.script);
+    }, 80);
+  },
+
+  async checkLevels() {
+    $("checkLevels").disabled = true; $("recStart").disabled = true; $("advice").innerHTML = "";
+    await this.api.level_check_start();
+    for (let t = 10; t > 0; t--) {
+      $("lvlStatus").innerHTML = `<b>Play your loudest now</b>: ${t} s`;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    const r = await this.api.level_check_result();
+    $("checkLevels").disabled = false;
+    $("checkLevels").textContent = "Check again";
+    $("lvlStatus").textContent = r.ok ? "Levels are good. Leave the gain knobs where they are from now on." : "Adjust the gain on your interface, then check again.";
+    $("advice").innerHTML = ["pickup", "mic"].map(k => `<li class="${r[k].ok ? "good" : "fix"}">${esc(r[k].text)}</li>`).join("");
+    // too hot, clipped or silent blocks recording; a bit low is allowed (24-bit has room) but advised against
+    const blocking = ["pickup", "mic"].some(k => !r[k].ok && r[k].action !== "up");
+    $("recStart").disabled = blocking;
+    $("recStart").title = blocking ? "Fix the levels first" : "";
+  },
+
+  async start() {
+    const r = await this.api.start_take(readOptions(), Number($("minutes").value));
+    if (!r.started) { $("recMsg").textContent = r.error; return; }
+    this.recording = true;
+    $("result").classList.add("hidden"); $("log").textContent = "";
+    $("recLevels").classList.add("hidden");
+    $("recStage").classList.remove("hidden");
+    $("recMsg").textContent = "";
+    this.stepTo(3);
+  },
+
+  showScript(s) {
+    $("sTitle").textContent = s.title;
+    $("sDetail").textContent = s.detail;
+    $("sCount").textContent = Math.ceil(s.step_left);
+    $("sNext").textContent = s.next ? "Next: " + s.next : "";
+    $("sProg").style.width = (100 * s.elapsed / s.total) + "%";
+    const left = Math.max(0, Math.ceil(s.total - s.elapsed));
+    $("recClock").textContent = `Recording · ${left} s left`;
+  },
+
+  onTakeDone(d) {
+    this.recording = false;
+    $("recStage").classList.add("hidden");
+    if (d.problems && d.problems.length) {
+      this.reset("");
+      $("advice").innerHTML = d.problems.map(p => `<li class="fix">${esc(p)}</li>`).join("");
+      $("lvlStatus").textContent = "The take was saved but not used. Fix this and record again.";
+      return;
+    }
+    $("recMsg").textContent = "Recording saved. Making the IRs…";
+    setStatus("Making IRs…", "", true);
+  },
+
+  reset(msg) {
+    this.recording = false;
+    $("recStage").classList.add("hidden");
+    $("recLevels").classList.remove("hidden");
+    $("recStart").disabled = false;
+    $("recMsg").textContent = msg;
+    this.stepTo(2);
   },
 };
 
@@ -283,6 +524,7 @@ function wire() {
     if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
   };
   api.state().then(st => { applyOptions(st.options || {}); render(st); });
+  rec.wire(api);
 }
 
 syncEnabled();

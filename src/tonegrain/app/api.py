@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Callable
@@ -14,6 +15,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
+from .. import capture
 from ..irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, role_of, take_label
 
 AUDIO_SUFFIXES = {".wav", ".wave", ".aif", ".aiff", ".flac"}
@@ -64,6 +66,10 @@ class AppApi:
         self.mic: Path | None = None
         self._busy = False
         self._settings = self._load_settings()
+        self._backend = None  # audio backend override (tests)
+        self._recorder: capture.Recorder | None = None
+        self._run_script: capture.ScriptRun | None = None
+        self._take_info: dict | None = None
 
     # ---------------------------------------------------------------- settings
 
@@ -160,6 +166,131 @@ class AppApi:
         elif sys.platform.startswith("linux"):
             subprocess.run(["xdg-open", str(Path(path).parent)], check=False)
 
+
+    # ---------------------------------------------------------------- recording
+
+    def list_inputs(self) -> dict:
+        try:
+            devs = capture.list_inputs(self._backend)
+        except Exception as e:
+            return {"devices": [], "error": f"Can't list audio inputs: {e}"}
+        return {"devices": devs, "saved": self._settings.get("inputs")}
+
+    def open_inputs(self, device: int, pickup_channel: int, mic_channel: int) -> dict:
+        """Start metering. Channels are 1-based, as printed on the interface."""
+        self.close_inputs()
+        try:
+            sess = capture.Session(int(device), int(pickup_channel) - 1, int(mic_channel) - 1)
+            rec = capture.Recorder(sess, self._backend)
+            rec.monitor()
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        self._recorder = rec
+        self._settings["inputs"] = {"device": int(device), "pickup_channel": int(pickup_channel),
+                                    "mic_channel": int(mic_channel)}
+        self._save_settings()
+        return {"ok": True, "rate": sess.rate}
+
+    def close_inputs(self) -> None:
+        if self._run_script is not None and not self._run_script.done.is_set():
+            self._run_script.cancel()
+            self._run_script.done.wait(2)
+        if self._recorder is not None:
+            self._recorder.close()
+            self._recorder = None
+
+    def meters(self) -> dict:
+        if self._recorder is None:
+            return {"open": False}
+        out = {"open": True, **self._recorder.meters()}
+        if self._run_script is not None and not self._run_script.done.is_set():
+            out["script"] = self._run_script.status()
+        return out
+
+    def level_check_start(self) -> dict:
+        if self._recorder is None:
+            return {"ok": False, "error": "Choose the inputs first."}
+        self._recorder.reset_hold()
+        return {"ok": True}
+
+    def level_check_result(self) -> dict:
+        if self._recorder is None:
+            return {"ok": False, "error": "Choose the inputs first."}
+        p, m = self._recorder.held()
+        adv = [capture.level_advice(p.peak_db, p.clipped, "Pickup"),
+               capture.level_advice(m.peak_db, m.clipped, "Mic")]
+        return {"ok": all(a["ok"] for a in adv), "pickup": {**p.to_dict(), **adv[0]},
+                "mic": {**m.to_dict(), **adv[1]}}
+
+    def script(self, minutes: float = 1.0) -> list[dict]:
+        return [{"seconds": s.seconds, "title": s.title, "detail": s.detail, "silent": s.silent}
+                for s in capture.playing_script(minutes)]
+
+    def start_take(self, raw_options: dict, minutes: float = 1.0) -> dict:
+        if self._recorder is None:
+            return {"started": False, "error": "Choose the inputs first."}
+        if self._busy:
+            return {"started": False, "error": "Already working."}
+        try:
+            opts = self.options_from(raw_options or {})
+        except (TypeError, ValueError) as e:
+            return {"started": False, "error": f"Check the settings: {e}"}
+        if not opts.name:
+            opts.name = "Take " + time.strftime("%Y-%m-%d %H%M")
+        self._settings["options"] = {k: v for k, v in (raw_options or {}).items() if k != "name"}
+        self._save_settings()
+        self._busy = True
+        steps = capture.playing_script(minutes)
+        run = capture.ScriptRun(self._recorder, steps)
+        self._run_script = run
+        run.start()
+        threading.Thread(target=self._after_take, args=(run, steps, opts), daemon=True).start()
+        return {"started": True, "total": run.total_seconds, "name": opts.name}
+
+    def cancel_take(self) -> None:
+        if self._run_script is not None:
+            self._run_script.cancel()
+
+    def _after_take(self, run: "capture.ScriptRun", steps, opts: PedalIrOptions) -> None:
+        run.done.wait()
+        if run.cancelled:
+            self._busy = False
+            self._notify("take_cancelled", None)
+            return
+        pickup, mic, overflows = run.result
+        rate = self._recorder.session.rate if self._recorder else capture.CAPTURE_RATE
+        from ..irpack import _safe_name
+
+        name = _safe_name(opts.name)
+        raw_dir = self.output_dir() / name / "recording"
+        try:
+            p_path, m_path = capture.save_take(raw_dir, name, pickup, mic, rate)
+        except Exception as e:
+            self._busy = False
+            self._notify("failed", f"Couldn't save the recording: {e}")
+            return
+        levels = capture.noise_and_peaks(pickup, mic, rate, steps)
+        problems = []
+        if overflows:
+            problems.append(f"The interface dropped audio {overflows} time(s). Close other apps and record again.")
+        for key, label in (("pickup", "Pickup"), ("mic", "Mic")):
+            lv = levels[key]
+            if lv["clipped"]:
+                problems.append(f"{label} clipped during the take. Turn its gain down a few dB and record again.")
+            elif lv["peak_db"] is not None and lv["peak_db"] < -40:
+                problems.append(f"{label} is nearly silent (peak {lv['peak_db']} dBFS). Check the input.")
+        notes = [n for key, label in (("pickup", "Pickup"), ("mic", "Mic"))
+                 if levels[key]["noise_rms_db"] is not None and levels[key]["peak_db"] is not None
+                 for n in [capture.noise_check(levels[key]["noise_rms_db"], levels[key]["peak_db"], label)] if n]
+        self._take_info = {"raw": [str(p_path), str(m_path)], "levels": levels, "notes": notes}
+        self._notify("take_done", {**self._take_info, "problems": problems})
+        if problems:
+            self._busy = False
+            return
+        self.pickup, self.mic = p_path, m_path
+        opts.name = name
+        self._run(p_path, m_path, opts)
+
     # ---------------------------------------------------------------- the work
 
     @staticmethod
@@ -215,5 +346,7 @@ class AppApi:
             "makeup_gain_db": r.makeup_gain_db,
             "check": r.check,
             "truncation": r.truncation,
-            "warnings": r.warnings,
+            "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),
+            "recording": (self._take_info or {}).get("raw"),
         })
+        self._take_info = None

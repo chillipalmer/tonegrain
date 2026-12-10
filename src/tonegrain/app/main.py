@@ -44,6 +44,16 @@ class _Bridge:
     def browse_output(self): return self._api.browse_output()
     def reveal(self, path): return self._api.reveal(path)
     def make(self, options): return self._api.make(options)
+    def list_inputs(self): return self._api.list_inputs()
+    def open_inputs(self, device, pickup_channel, mic_channel):
+        return self._api.open_inputs(device, pickup_channel, mic_channel)
+    def close_inputs(self): return self._api.close_inputs()
+    def meters(self): return self._api.meters()
+    def level_check_start(self): return self._api.level_check_start()
+    def level_check_result(self): return self._api.level_check_result()
+    def script(self, minutes=1.0): return self._api.script(minutes)
+    def start_take(self, options, minutes=1.0): return self._api.start_take(options, minutes)
+    def cancel_take(self): return self._api.cancel_take()
 
 
 def main() -> int:
@@ -82,6 +92,7 @@ def main() -> int:
         doc.events.drop += DOMEventHandler(on_drop, True, True)
 
     window.events.loaded += on_loaded
+    window.events.closing += lambda: api.close_inputs()
     webview.start()
     return 0
 

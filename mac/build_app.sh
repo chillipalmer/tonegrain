@@ -35,8 +35,16 @@ rm -rf build/app dist/ToneGrain.app
   --workpath build/app --distpath dist --specpath build/app \
   --add-data "$ROOT/src/tonegrain/app/ui.html:tonegrain/app" \
   --collect-all _soundfile_data \
+  --collect-all _sounddevice_data \
+  --hidden-import sounddevice \
   --collect-submodules webview \
   "$ROOT/mac/launch.py"
+
+# recording needs macOS microphone permission: declare why, then re-sign the bundle (ad hoc)
+PLIST=dist/ToneGrain.app/Contents/Info.plist
+plutil -replace NSMicrophoneUsageDescription \
+  -string "ToneGrain records your pickup and microphone to build impulse responses." "$PLIST"
+codesign --force --deep --sign - dist/ToneGrain.app
 
 echo
 echo "built dist/ToneGrain.app"
