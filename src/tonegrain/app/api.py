@@ -1,0 +1,218 @@
+"""Logic behind the desktop app's window. No GUI imports, so it is testable headless."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import threading
+import traceback
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+import soundfile as sf
+
+from ..irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, role_of, take_label
+
+AUDIO_SUFFIXES = {".wav", ".wave", ".aif", ".aiff", ".flac"}
+
+
+def default_output_dir() -> Path:
+    return Path.home() / "Documents" / "ToneGrain IRs"
+
+
+def settings_path() -> Path:
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support" / "ToneGrain"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "tonegrain"
+    return base / "app-settings.json"
+
+
+def describe_audio(path: str | Path) -> dict:
+    """Format and level summary shown in the window for each file."""
+    info = sf.info(str(path))
+    peak = 0.0
+    with sf.SoundFile(str(path)) as f:
+        for block in f.blocks(blocksize=1 << 18, dtype="float64", always_2d=True):
+            peak = max(peak, float(np.max(np.abs(block))) if block.size else 0.0)
+    notes = []
+    if info.samplerate != PEDAL_RATE:
+        notes.append(f"{info.samplerate} Hz (48 kHz expected)")
+    if info.subtype not in ("PCM_24", "FLOAT", "DOUBLE", "PCM_32"):
+        notes.append(f"{info.subtype} (24-bit expected)")
+    if info.channels > 1:
+        notes.append(f"{info.channels} channels: the first is used")
+    if peak >= 10 ** (-0.1 / 20):
+        notes.append("peaks at full scale: possible clipping")
+    return {"path": str(path), "file": Path(path).name, "seconds": round(info.frames / info.samplerate, 1),
+            "rate": info.samplerate, "format": info.subtype, "channels": info.channels,
+            "peak_dbfs": round(20 * np.log10(peak), 1) if peak > 0 else None, "notes": notes}
+
+
+class AppApi:
+    """Methods the page calls through the web view bridge. Every return value is JSON-able."""
+
+    def __init__(self, notify: Callable[[str, object], None] | None = None,
+                 dialogs=None, settings_file: Path | None = None):
+        self._notify = notify or (lambda event, data: None)
+        self._dialogs = dialogs  # object with open_files() and choose_folder(start)
+        self._settings_file = settings_file or settings_path()
+        self.pickup: Path | None = None
+        self.mic: Path | None = None
+        self._busy = False
+        self._settings = self._load_settings()
+
+    # ---------------------------------------------------------------- settings
+
+    def _load_settings(self) -> dict:
+        try:
+            return json.loads(self._settings_file.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save_settings(self) -> None:
+        try:
+            self._settings_file.parent.mkdir(parents=True, exist_ok=True)
+            self._settings_file.write_text(json.dumps(self._settings, indent=2))
+        except OSError:
+            pass
+
+    def output_dir(self) -> Path:
+        return Path(self._settings.get("output_dir") or default_output_dir())
+
+    # ---------------------------------------------------------------- state
+
+    def state(self) -> dict:
+        files = {}
+        for role, p in (("pickup", self.pickup), ("mic", self.mic)):
+            if p is None:
+                files[role] = None
+                continue
+            try:
+                files[role] = describe_audio(p)
+            except Exception as e:  # unreadable file: show why instead of failing
+                files[role] = {"path": str(p), "file": p.name, "error": str(e), "notes": []}
+        name = take_label(self.pickup) if self.pickup else ""
+        return {"files": files, "suggested_name": name, "output_dir": str(self.output_dir()),
+                "options": self._settings.get("options", {}), "busy": self._busy,
+                "pedal": {"rate": PEDAL_RATE, "taps": PEDAL_TAPS}}
+
+    def set_files(self, paths: list[str]) -> dict:
+        """Take one or two dropped files and work out which is the pickup and which the mic."""
+        paths = [Path(p) for p in paths if p]
+        bad = [p.name for p in paths if p.suffix.lower() not in AUDIO_SUFFIXES]
+        if bad:
+            return {**self.state(), "error": f"Not an audio file: {', '.join(bad)}"}
+        if len(paths) == 2:
+            try:
+                self.pickup, self.mic = pair_files(paths)
+            except ValueError:
+                self.pickup, self.mic = paths  # names don't say; keep the order and let the user swap
+                return {**self.state(), "warning": "The file names don't say which is the pickup and which "
+                                                   "is the mic. Check the two boxes and use Swap if needed."}
+        elif len(paths) == 1:
+            p = paths[0]
+            role = role_of(p)
+            if role == "mic" or (role is None and self.pickup is not None and self.mic is None):
+                self.mic = p
+            else:
+                self.pickup = p
+        elif len(paths) > 2:
+            return {**self.state(), "error": "Drop one pair at a time: the pickup file and the mic file."}
+        return self.state()
+
+    def set_file(self, role: str, path: str) -> dict:
+        if role not in ("pickup", "mic"):
+            raise ValueError(role)
+        setattr(self, role, Path(path) if path else None)
+        return self.state()
+
+    def swap(self) -> dict:
+        self.pickup, self.mic = self.mic, self.pickup
+        return self.state()
+
+    def clear(self) -> dict:
+        self.pickup = self.mic = None
+        return self.state()
+
+    # ---------------------------------------------------------------- dialogs
+
+    def browse_files(self) -> dict:
+        if self._dialogs is None:
+            return self.state()
+        picked = self._dialogs.open_files()
+        return self.set_files(list(picked)) if picked else self.state()
+
+    def browse_output(self) -> dict:
+        if self._dialogs is not None:
+            picked = self._dialogs.choose_folder(str(self.output_dir()))
+            if picked:
+                self._settings["output_dir"] = str(picked)
+                self._save_settings()
+        return self.state()
+
+    def reveal(self, path: str) -> None:
+        if sys.platform == "darwin":
+            subprocess.run(["open", "-R", path], check=False)
+        elif sys.platform.startswith("linux"):
+            subprocess.run(["xdg-open", str(Path(path).parent)], check=False)
+
+    # ---------------------------------------------------------------- the work
+
+    @staticmethod
+    def options_from(raw: dict) -> PedalIrOptions:
+        def num(key):
+            v = raw.get(key)
+            if v in (None, "", False):
+                return None
+            return float(v)
+
+        return PedalIrOptions(
+            name=str(raw.get("name") or "").strip(),
+            stage=bool(raw.get("stage", True)),
+            low_cut_hz=num("low_cut_hz") if raw.get("low_cut_on") else None,
+            quack_cut_db=num("quack_cut_db") if raw.get("quack_on") else None,
+            quack_hz=num("quack_hz") if raw.get("quack_on") else None,
+            air_db=num("air_db") if raw.get("air_on") else None,
+            air_hz=num("air_hz") if raw.get("air_on") else None,
+            check_holdout=bool(raw.get("check", True)),
+        )
+
+    def make(self, raw_options: dict) -> dict:
+        """Start making IRs on a worker thread; progress arrives through ``notify``."""
+        if self._busy:
+            return {"started": False, "error": "Already working."}
+        if not (self.pickup and self.mic):
+            return {"started": False, "error": "Add both the pickup and the mic recording first."}
+        try:
+            opts = self.options_from(raw_options or {})
+        except (TypeError, ValueError) as e:
+            return {"started": False, "error": f"Check the settings: {e}"}
+        keep = {k: v for k, v in (raw_options or {}).items() if k != "name"}
+        self._settings["options"] = keep
+        self._save_settings()
+        self._busy = True
+        t = threading.Thread(target=self._run, args=(self.pickup, self.mic, opts), daemon=True)
+        t.start()
+        return {"started": True}
+
+    def _run(self, pickup: Path, mic: Path, opts: PedalIrOptions) -> None:
+        try:
+            r = make_pedal_irs(pickup, mic, self.output_dir(), opts, log=lambda m: self._notify("log", m))
+        except Exception as e:
+            self._busy = False
+            self._notify("log", traceback.format_exc())
+            self._notify("failed", str(e))
+            return
+        self._busy = False
+        self._notify("done", {
+            "out_dir": str(r.out_dir),
+            "files": [str(f) for f in r.files],
+            "makeup_gain_db": r.makeup_gain_db,
+            "check": r.check,
+            "truncation": r.truncation,
+            "warnings": r.warnings,
+        })

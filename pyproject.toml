@@ -16,12 +16,17 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
+app = ["pywebview>=5"]
 
 [project.scripts]
 tonegrain = "tonegrain.cli:main"
+tonegrain-app = "tonegrain.app.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"tonegrain.app" = ["ui.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,90 @@
+"""Open the app window. Needs the optional ``pywebview`` dependency (``pip install -e '.[app]'``)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+from .api import AppApi
+
+
+def _ui_html() -> str:
+    base = Path(getattr(sys, "_MEIPASS", "")) / "tonegrain" / "app" if getattr(sys, "frozen", False) \
+        else Path(__file__).parent
+    return (base / "ui.html").read_text(encoding="utf-8")
+
+
+class _Dialogs:
+    def __init__(self, webview, window_ref):
+        self._wv = webview
+        self._win = window_ref
+
+    def open_files(self):
+        return self._win().create_file_dialog(
+            self._wv.FileDialog.OPEN, allow_multiple=True,
+            file_types=("Audio files (*.wav;*.aif;*.aiff;*.flac)", "All files (*.*)"))
+
+    def choose_folder(self, start: str):
+        picked = self._win().create_file_dialog(self._wv.FileDialog.FOLDER, directory=start)
+        return picked[0] if picked else None
+
+
+class _Bridge:
+    """What the page sees as ``window.pywebview.api``: only these public methods."""
+
+    def __init__(self, api: AppApi):
+        self._api = api
+
+    def state(self): return self._api.state()
+    def set_files(self, paths): return self._api.set_files(paths)
+    def swap(self): return self._api.swap()
+    def clear(self): return self._api.clear()
+    def browse_files(self): return self._api.browse_files()
+    def browse_output(self): return self._api.browse_output()
+    def reveal(self, path): return self._api.reveal(path)
+    def make(self, options): return self._api.make(options)
+
+
+def main() -> int:
+    try:
+        import webview
+        from webview.dom import DOMEventHandler
+    except ImportError:
+        print("The app needs pywebview: pip install -e '.[app]'", file=sys.stderr)
+        return 1
+
+    holder = {}
+
+    def notify(event: str, data) -> None:
+        win = holder.get("window")
+        if win is not None:
+            win.evaluate_js(f"window.app && window.app.on({json.dumps(event)}, {json.dumps(data)})")
+
+    api = AppApi(notify=notify, dialogs=_Dialogs(webview, lambda: holder["window"]))
+    window = webview.create_window("ToneGrain: IRs from pickup + mic", html=_ui_html(), js_api=_Bridge(api),
+                                   width=760, height=820, min_size=(620, 640))
+    holder["window"] = window
+
+    def on_drop(e):
+        files = e.get("dataTransfer", {}).get("files", [])
+        paths = [f.get("pywebviewFullPath") for f in files if f.get("pywebviewFullPath")]
+        if paths:
+            notify("state", api.set_files(paths))
+
+    def ignore(_e):
+        pass
+
+    def on_loaded():
+        doc = window.dom.document
+        doc.events.dragenter += DOMEventHandler(ignore, True, True)
+        doc.events.dragover += DOMEventHandler(ignore, True, True, debounce=500)
+        doc.events.drop += DOMEventHandler(on_drop, True, True)
+
+    window.events.loaded += on_loaded
+    webview.start()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

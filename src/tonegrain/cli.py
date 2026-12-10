@@ -1,6 +1,6 @@
 """Command-line interface: ``tonegrain <command> ...``.
 
-Commands: train, apply, export-ir, evaluate, synth, bench, info.
+Commands: make-irs, train, apply, export-ir, evaluate, synth, bench, info.
 Run ``tonegrain <command> --help`` for options.
 """
 
@@ -15,7 +15,8 @@ import numpy as np
 
 from . import __version__
 from .audio import STANDARD_SUBTYPE, read_channel, write_wav, format_warnings
-from .fir import PHASE_MODES, frequency_response_db
+from .fir import PHASE_MODES
+from .irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, truncate_ir
 from .metrics import level_match, playing_samples
 from .pipeline import TrainSettings, apply_profile, evaluate, load_take, profile_at_rate, train
 from .profile import SUFFIX, Profile
@@ -75,6 +76,26 @@ def _parse_meta(items: list[str]) -> dict:
         k, v = it.split("=", 1)
         out[k.strip()] = v.strip()
     return out
+
+
+# ------------------------------------------------------------------ make-irs
+
+
+def cmd_make_irs(args) -> int:
+    if args.mic:
+        pickup, mic = args.files[0], args.mic
+        if len(args.files) != 1:
+            raise SystemExit("error: with --mic give exactly one pickup file")
+    else:
+        pickup, mic = pair_files(args.files)
+    opts = PedalIrOptions(name=args.name or "", taps=args.taps, rate=args.rate, stage=not args.no_stage,
+                          low_cut_hz=args.low_cut, quack_cut_db=args.quack_cut, quack_hz=args.quack_hz,
+                          air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check)
+    r = make_pedal_irs(pickup, mic, args.out_dir, opts)
+    print(f"\nIRs are in {r.out_dir}/")
+    if r.makeup_gain_db > 0:
+        print(f"make-up gain: add {r.makeup_gain_db:.1f} dB on the loader (both IRs scaled by the same amount)")
+    return 0
 
 
 # ------------------------------------------------------------------ train
@@ -149,15 +170,9 @@ def cmd_export_ir(args) -> int:
     if args.baseline:
         h, lat = b, 0.0
     if args.taps and args.taps < len(h):
-        n = args.taps
-        fade = max(n // 8, 1)
-        full = h
-        h = h[:n].copy()
-        h[-fade:] *= np.hanning(2 * fade)[fade:]
-        grid = np.geomspace(40.0, min(16000.0, 0.45 * rate), 400)
-        err = frequency_response_db(h, grid, rate) - frequency_response_db(full, grid, rate)
-        print(f"truncated to {n} taps ({1000 * n / rate:.1f} ms): response error RMS {np.sqrt(np.mean(err**2)):.2f} dB, "
-              f"worst {np.max(np.abs(err)):.1f} dB at {grid[int(np.argmax(np.abs(err)))]:.0f} Hz")
+        h, err = truncate_ir(h, args.taps, rate)
+        print(f"truncated to {args.taps} taps ({1000 * args.taps / rate:.1f} ms): response error RMS "
+              f"{err['rms_db']:.2f} dB, worst {abs(err['worst_db']):.1f} dB at {err['worst_hz']} Hz")
     gain_db = write_wav(args.output, h, rate, SUBTYPES[args.format], protect_peak=True, dither=False)
     side = {
         "source_profile": Path(args.profile).name,
@@ -323,6 +338,20 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tonegrain", description=__doc__.splitlines()[0])
     ap.add_argument("--version", action="version", version=f"tonegrain {__version__}")
     sub = ap.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("make-irs", help="one step: pickup + mic recording in, pedal-ready studio and stage IRs out")
+    p.add_argument("files", nargs="+", help="the pickup and mic WAVs (roles guessed from names such as "
+                   "'07 - DI' / '07 - Mic'), or just the pickup file with --mic")
+    p.add_argument("--mic", help="the mic file, when the names don't say which is which")
+    p.add_argument("--out-dir", default=".", help="IRs go in OUT_DIR/NAME/ (default: current folder)")
+    p.add_argument("--name", help="name for the IRs (default: the take name, e.g. '07')")
+    p.add_argument("--taps", type=int, default=PEDAL_TAPS, help=f"IR length in samples (default {PEDAL_TAPS} = 200 ms)")
+    p.add_argument("--rate", type=int, default=PEDAL_RATE, help=f"IR sample rate (default {PEDAL_RATE})")
+    p.add_argument("--no-stage", action="store_true", help="skip the stage IR")
+    p.add_argument("--low-cut", type=float, metavar="HZ", help="build a low-cut into both IRs")
+    p.add_argument("--no-check", action="store_true", help="skip the held-out quality check (faster)")
+    _add_voicing_args(p)
+    p.set_defaults(func=cmd_make_irs)
 
     p = sub.add_parser("train", help="train a profile from paired pickup/mic recordings")
     _add_take_args(p, True)

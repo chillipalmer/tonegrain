@@ -1,0 +1,297 @@
+"""One-step "recording pair in, pedal-ready IRs out".
+
+Used by the ``make-irs`` command and the desktop app. It trains studio and
+stage profiles from one simultaneous pickup + microphone pair with the normal
+training code, then writes impulse responses shaped for a hardware IR loader
+with 200 ms user IRs: WAV, 24-bit, 48 kHz, exactly 9600 samples.
+
+A pedal-length IR is a truncation of the full 16384-tap minimum-phase filter.
+Minimum phase packs the energy at the start, so a 200 ms cut with a short
+fade-out stays very close to the full filter; the error is measured and
+reported for every export.
+
+Both IRs are scaled by one common factor when needed so neither exceeds the
+fixed-point ceiling. That keeps studio and stage level-matched when switched,
+and the notes file says how much make-up gain restores the trained level.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from . import __version__
+from .audio import OUTPUT_CEILING_DBFS, STANDARD_RATE, write_wav
+from .fir import frequency_response_db
+from .metrics import compare
+from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
+from .profile import SUFFIX
+from .render import convolve
+from .voicing import Voicing
+
+PEDAL_RATE = STANDARD_RATE  # 48 kHz
+PEDAL_TAPS = 9600  # 200 ms at 48 kHz
+
+_PICKUP_WORDS = {"di", "pickup", "pu", "piezo", "pickups", "line", "ug", "undersaddle"}
+_MIC_WORDS = {"mic", "microphone", "mics", "room", "condenser", "omni", "cardioid"}
+
+
+# ---------------------------------------------------------------- pairing
+
+
+def _tokens(path: str | Path) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", Path(path).stem.lower()) if t]
+
+
+def role_of(path: str | Path) -> str | None:
+    """Guess whether a file is the pickup ("pickup") or the microphone ("mic") from its name."""
+    toks = set(_tokens(path))
+    is_p, is_m = bool(toks & _PICKUP_WORDS), bool(toks & _MIC_WORDS)
+    if is_p and not is_m:
+        return "pickup"
+    if is_m and not is_p:
+        return "mic"
+    return None
+
+
+def take_label(path: str | Path) -> str:
+    """A short name for the take: the file name without the role word, e.g. "07"."""
+    toks = [t for t in _tokens(path) if t not in _PICKUP_WORDS | _MIC_WORDS]
+    return " ".join(toks) or Path(path).stem
+
+
+def pair_files(paths: list[str | Path]) -> tuple[Path, Path]:
+    """Return (pickup, mic) from two dropped files, using their names.
+
+    Raises ValueError when the names do not say which is which; the caller can
+    then ask the user or let them swap.
+    """
+    if len(paths) != 2:
+        raise ValueError(f"expected 2 files (pickup and mic), got {len(paths)}")
+    a, b = (Path(p) for p in paths)
+    roles = (role_of(a), role_of(b))
+    if roles in (("pickup", "mic"), ("pickup", None), (None, "mic")):
+        return a, b
+    if roles in (("mic", "pickup"), ("mic", None), (None, "pickup")):
+        return b, a
+    raise ValueError("can't tell from the file names which file is the pickup and which is the mic")
+
+
+# ---------------------------------------------------------------- truncation
+
+
+def truncate_ir(h: np.ndarray, taps: int, sample_rate: int) -> tuple[np.ndarray, dict]:
+    """Shorten ``h`` to exactly ``taps`` samples with a half-Hann fade over the last eighth.
+
+    A shorter filter is zero-padded. Returns the IR and its response error
+    against the full filter (RMS and worst case, 40 Hz to 16 kHz).
+    """
+    h = np.asarray(h, dtype=np.float64)
+    if len(h) <= taps:
+        out = np.zeros(taps)
+        out[: len(h)] = h
+        return out, {"rms_db": 0.0, "worst_db": 0.0, "worst_hz": None}
+    fade = max(taps // 8, 1)
+    out = h[:taps].copy()
+    out[-fade:] *= np.hanning(2 * fade)[fade:]
+    grid = np.geomspace(40.0, min(16000.0, 0.45 * sample_rate), 400)
+    err = frequency_response_db(out, grid, sample_rate) - frequency_response_db(h, grid, sample_rate)
+    i = int(np.argmax(np.abs(err)))
+    return out, {"rms_db": round(float(np.sqrt(np.mean(err**2))), 3), "worst_db": round(float(err[i]), 2),
+                 "worst_hz": round(float(grid[i]))}
+
+
+# ---------------------------------------------------------------- main entry
+
+
+@dataclass
+class PedalIrOptions:
+    name: str = ""
+    taps: int = PEDAL_TAPS
+    rate: int = PEDAL_RATE
+    stage: bool = True
+    low_cut_hz: float | None = None
+    quack_cut_db: float | None = None
+    quack_hz: float | None = None
+    air_db: float | None = None
+    air_hz: float | None = None
+    check_holdout: bool = True  # score on the last quarter before training on everything
+    holdout_fraction: float = 0.25
+    min_holdout_s: float = 15.0
+
+    def voicing(self) -> Voicing:
+        return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz)
+
+    def train_settings(self) -> TrainSettings:
+        s = TrainSettings()
+        if self.low_cut_hz:
+            s.estimate.lowcut_hz = float(self.low_cut_hz)
+        return s
+
+
+@dataclass
+class PedalIrResult:
+    out_dir: Path
+    files: list[Path] = field(default_factory=list)
+    makeup_gain_db: float = 0.0
+    truncation: dict = field(default_factory=dict)
+    check: dict | None = None
+    warnings: list[str] = field(default_factory=list)
+
+
+def _safe_name(s: str) -> str:
+    s = re.sub(r"[^\w\- .#()]+", "", s).strip()
+    return s or "profile"
+
+
+def _split(take: Take, fraction: float) -> tuple[Take, Take]:
+    from .audio import Signal
+
+    n = min(len(take.pickup.data), len(take.mic.data))
+    cut = int(n * (1 - fraction))
+
+    def part(s: Signal, a: int, b: int) -> Signal:
+        return Signal(s.data[a:b], s.sample_rate, s.source, s.channel, s.sha256)
+
+    return (Take(part(take.pickup, 0, cut), part(take.mic, 0, cut)),
+            Take(part(take.pickup, cut, n), part(take.mic, cut, n)))
+
+
+def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None]) -> dict | None:
+    from .align import apply_alignment, estimate_alignment
+
+    dur = min(take.pickup.duration_s, take.mic.duration_s)
+    if dur * opts.holdout_fraction < opts.min_holdout_s:
+        log(f"quality check skipped: the take is {dur:.0f} s; it needs at least "
+            f"{opts.min_holdout_s / opts.holdout_fraction:.0f} s to hold some back")
+        return None
+    tr, ho = _split(take, opts.holdout_fraction)
+    log(f"quality check: training on the first {tr.pickup.duration_s:.0f} s, "
+        f"scoring on the last {ho.pickup.duration_s:.0f} s at pedal length")
+    prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
+    h, b, _ = profile_at_rate(prof, ho.pickup.sample_rate, allow_resample=True, voicing=opts.voicing())
+    h, _ = truncate_ir(h, opts.taps, ho.pickup.sample_rate)
+    sr = ho.pickup.sample_rate
+    x = ho.pickup.data
+    al = estimate_alignment(x, ho.mic.data, sr)
+    mic = apply_alignment(ho.mic.data, al)
+    n = min(len(x), len(mic))
+    x, mic = x[:n], mic[:n]
+    out = {"raw_pickup": compare(x, mic, sr, gate=x)["lsd_db"],
+           "pedal_ir": compare(convolve(x, h), mic, sr, gate=x)["lsd_db"]}
+    if b is not None:
+        out["fitted_eq"] = compare(convolve(x, b), mic, sr, gate=x)["lsd_db"]
+    out = {k: round(float(v), 2) for k, v in out.items()}
+    out["heldout_seconds"] = round(n / sr, 1)
+    return out
+
+
+def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str | Path,
+                   opts: PedalIrOptions | None = None,
+                   log: Callable[[str], None] = print) -> PedalIrResult:
+    """Train from one pickup + mic pair and write pedal-ready IRs into ``out_root/<name>/``."""
+    opts = opts or PedalIrOptions()
+    name = _safe_name(opts.name or take_label(pickup_path))
+    out_dir = Path(out_root) / name
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = PedalIrResult(out_dir)
+
+    log(f"reading {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic)")
+    take = load_take(str(pickup_path), str(mic_path))
+    sr = take.pickup.sample_rate
+    if sr != PEDAL_RATE:
+        result.warnings.append(f"recordings are {sr} Hz; IRs are resampled to {opts.rate} Hz "
+                               "(high-quality polyphase). Record at 48 kHz to avoid this.")
+
+    if opts.check_holdout:
+        result.check = _holdout_check(take, opts, log)
+        if result.check:
+            c = result.check
+            log("quality check (lower is closer to the mic): raw pickup "
+                f"{c['raw_pickup']:.2f} dB, fitted EQ {c.get('fitted_eq', float('nan')):.2f} dB, "
+                f"pedal IR {c['pedal_ir']:.2f} dB")
+
+    log("training on the whole take")
+    variants = ("studio", "stage") if opts.stage else ("studio",)
+    msgs: list[str] = []
+
+    def tlog(m: str) -> None:
+        msgs.append(m)
+        log(m)
+
+    profiles = train([take], opts.train_settings(), name, {"source": "make-irs"}, variants, log=tlog)
+    result.warnings += [m[len("warning: "):] for m in msgs if m.startswith("warning: ")]
+
+    voicing = opts.voicing()
+    irs = {}
+    for p in profiles:
+        h, _, _ = profile_at_rate(p, opts.rate, allow_resample=True, voicing=voicing)
+        irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate)
+        p.save(out_dir / f"{name}{'' if p.variant == 'studio' else '.stage'}{SUFFIX}")
+
+    # one common scale so both IRs fit the fixed-point ceiling and stay level-matched
+    ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
+    peak = max(float(np.max(np.abs(h))) for h in irs.values())
+    scale = min(1.0, ceiling / peak)
+    result.makeup_gain_db = round(float(-20 * np.log10(scale)), 2)
+
+    for variant, h in irs.items():
+        path = out_dir / f"{name} - {variant}.wav"
+        write_wav(path, h * scale, opts.rate, "PCM_24", protect_peak=False, dither=False)
+        result.files.append(path)
+        t = result.truncation[variant]
+        log(f"wrote {path.name}: {opts.taps} samples ({1000 * opts.taps / opts.rate:.0f} ms), "
+            f"{opts.rate} Hz, 24-bit; error vs full filter {t['rms_db']:.2f} dB RMS")
+
+    notes = out_dir / f"{name} - notes.txt"
+    notes.write_text(_notes_text(name, pickup_path, mic_path, opts, result, voicing))
+    (out_dir / f"{name} - settings.json").write_text(json.dumps({
+        "tonegrain_version": __version__, "pickup": Path(pickup_path).name, "mic": Path(mic_path).name,
+        "options": {k: v for k, v in asdict(opts).items() if v is not None},
+        "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
+        "quality_check_lsd_db": result.check, "warnings": result.warnings,
+    }, indent=2) + "\n")
+    result.files.append(notes)
+    return result
+
+
+def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Voicing) -> str:
+    lines = [f"{name}: impulse responses for a hardware IR loader", "",
+             f"Made from {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic).", "",
+             "Files",
+             f"  {name} - studio.wav   full correction",
+             f"  {name} - stage.wav    boost between 80 and 250 Hz capped at +3 dB, for feedback resistance"
+             if opts.stage else "", "",
+             f"Format: WAV, 24-bit, {opts.rate} Hz, exactly {opts.taps} samples "
+             f"({1000 * opts.taps / opts.rate:.0f} ms), minimum phase (no added delay).", "",
+             "Loading",
+             "  - Import with the loader's original offset. Don't let it trim or shift the start of the IR.",
+             "  - Set the loader's IR length to its maximum (200 ms); shorter settings cut the low end.", ""]
+    if r.makeup_gain_db > 0:
+        lines += ["Make-up gain",
+                  f"  Both IRs were scaled down by {r.makeup_gain_db:.2f} dB to fit 24-bit without clipping.",
+                  f"  Add {r.makeup_gain_db:.1f} dB of output level on the loader to make the processed",
+                  "  sound as loud as the bypassed pickup. Studio and stage share the same scaling,",
+                  "  so switching between them stays level-matched.", ""]
+    else:
+        lines += ["Make-up gain", "  None needed: the IRs are at the trained level (processed as loud as the pickup).", ""]
+    if r.check:
+        c = r.check
+        lines += ["Quality check (log-spectral distance to the mic on the last "
+                  f"{c['heldout_seconds']:.0f} s, held out; lower is closer)",
+                  f"  raw pickup  {c['raw_pickup']:.2f} dB",
+                  *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
+                  f"  pedal IR    {c['pedal_ir']:.2f} dB", ""]
+    if voicing.active:
+        lines += ["Voicing: " + ", ".join(f"{k} {v:g}" for k, v in voicing.to_dict().items()), ""]
+    if opts.low_cut_hz:
+        lines += [f"Low-cut built in at {opts.low_cut_hz:g} Hz.", ""]
+    if r.warnings:
+        lines += ["Warnings"] + [f"  - {w}" for w in r.warnings] + [""]
+    lines += ["The .tgp.json files are the full-length profiles, kept so the IRs can be re-exported later."]
+    return "\n".join(l for l in lines if l is not None) + "\n"
