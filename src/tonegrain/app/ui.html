@@ -10,7 +10,7 @@
     --field: #fffdf8; --field-line: #d8bf93; --btn: #fffaf0; --btn-line: #d0b383; --btn-text: #5a3517;
     --card: #fffaf0; --card-line: #e3cda5; --accent: #d9782a; --accent-hi: #f4a650; --go-text: #fff;
     --good: #2f6b2a; --warn: #a2550f; --bad: #b3261e;
-    --hole-text: #f2d6a8; --ring-gap: #f6e7c8; --ring1: #7b4a20; --ring2: #3b2210;
+    --hole-text: #f2d6a8; --ring-gap: #f6e7c8; --ring1: #7b4a20; --ring2: #3b2210; --cable: #2a1a10;
     --bg: #f4e6c9 repeating-linear-gradient(178deg, transparent 0 46px, rgba(170,120,60,.10) 46px 48px,
           transparent 48px 90px, rgba(170,120,60,.07) 90px 91px);
   }
@@ -20,7 +20,7 @@
       --field: #160d08; --field-line: #5d3c22; --btn: transparent; --btn-line: #6b4626; --btn-text: #f1e2cb;
       --card: rgba(255,235,205,.06); --card-line: rgba(240,200,140,.18); --accent: #e7903a; --accent-hi: #ffd08a; --go-text: #2a160a;
       --good: #9be08f; --warn: #f5b05c; --bad: #ff8a80;
-      --hole-text: #e9c48c; --ring-gap: #2a190f; --ring1: #c98f48; --ring2: #8a5a2b;
+      --hole-text: #e9c48c; --ring-gap: #2a190f; --ring1: #c98f48; --ring2: #8a5a2b; --cable: #4a2e1a;
       --bg: #22140d radial-gradient(ellipse at 30% -10%, #4a2a17, transparent 60%) fixed;
     }
   }
@@ -86,43 +86,114 @@
   .tabs { display: inline-flex; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 20px; padding: 3px; margin-bottom: 14px; }
   .tabs button { border: none; background: transparent; border-radius: 16px; padding: 5px 16px; color: var(--muted); }
   .tabs button.on { background: linear-gradient(var(--accent-hi), var(--accent)); color: var(--go-text); font-weight: 650; }
-  .steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-  .steps div { border-top: 3px solid var(--panel-line); padding-top: 4px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
-  .steps div.on { border-color: var(--accent); color: var(--text); }
-  .steps div.done { border-color: var(--good); }
+  .steps { display: flex; gap: 26px; justify-content: center; margin: 2px 0 6px; font-size: 12px; color: var(--muted); }
+  .steps div { display: flex; align-items: center; gap: 7px; }
+  .steps div::before { content: ""; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.15);
+                       background: radial-gradient(circle at 35% 30%, #fff, #e9e4da 45%, #bdb3a3); }
+  .steps div.on { color: var(--text); font-weight: 700; }
+  .steps div.on::before { background: radial-gradient(circle at 35% 30%, #fff7e8, #f2a24c 55%, #b8621c); }
+  .steps div.done::before { background: radial-gradient(circle at 35% 30%, #e6c79a, #9a6a36 60%, #5a3517); }
   select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; padding: 3px 6px; }
-  .listen { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 8px 10px;
-            border: 1px solid var(--card-line); border-radius: 10px; background: var(--card); }
+  .center { justify-content: center; text-align: center; }
+  p.center { max-width: 600px; margin: 8px auto 0; }
+  #recordMode { background: transparent; border: none; padding: 6px 0 0; }
+  /* inputs: the take is named on the maker's label inside the sound hole; plugs on cables pick the inputs */
+  .iface { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
+  .iface select { max-width: 460px; }
+  .stagewrap { position: relative; width: 740px; height: 470px; margin: 4px auto 0; }
+  .cables { position: absolute; left: 0; top: 0; }
+  .cables path { stroke: var(--cable); stroke-width: 9; fill: none; stroke-linecap: round; }
+  .lhole { position: absolute; left: 220px; top: 40px; width: 300px; height: 300px; border-radius: 50%; overflow: hidden;
+           box-shadow: 0 0 0 10px var(--ring-gap), 0 0 0 14px var(--ring1), 0 0 0 24px var(--ring-gap), 0 0 0 26px var(--ring2);
+           background: radial-gradient(circle at 50% 38%, #3a2213, #160b05 72%); }
+  .label { position: absolute; left: 40px; top: 72px; width: 220px; height: 150px; transform: rotate(-3deg); border-radius: 4px;
+           background: linear-gradient(#f3e4c2, #e4cf9f); box-shadow: 0 6px 14px rgba(0,0,0,.6); padding: 12px 14px; color: #3b2210;
+           font-family: Georgia, serif; }
+  .label .brand { text-align: center; font: italic 700 18px Georgia, serif; border-bottom: 1px solid #7b4a20; padding-bottom: 4px; }
+  .label .f { display: flex; gap: 6px; align-items: baseline; margin-top: 9px; }
+  .label .f span { width: 66px; flex: none; color: #7b4a20; letter-spacing: .06em; text-transform: uppercase; font-size: 8.5px; }
+  .label input[type=text] { flex: 1; min-width: 0; width: auto; padding: 0 0 1px; border: none; border-bottom: 1px dotted #7b4a20; border-radius: 0;
+           background: transparent; color: #2a160a; font: italic 15px "Snell Roundhand", "Apple Chancery", Georgia, serif; outline: none; }
+  .label input::placeholder { color: rgba(59,34,16,.38); }
+  .label input:focus { border-bottom: 1px solid #d9782a; }
+  .label .no { position: absolute; right: 12px; bottom: 8px; font-size: 9px; color: #7b4a20; letter-spacing: .08em; }
+  .jack { position: absolute; width: 190px; text-align: center; }
+  .jack .obj { height: 70px; display: flex; align-items: flex-end; justify-content: center; }
+  .jack h4 { margin: 8px 0 2px; font: 700 14px Georgia, serif; }
+  .jack h4 small { font: 11.5px -apple-system, BlinkMacSystemFont, sans-serif; color: var(--muted); }
+  .jack p { margin: 0 0 6px; font-size: 11.5px; color: var(--muted); }
+  .jack.hp { left: 245px; top: 372px; width: 250px; }
+  .jack.hp .obj { height: 40px; }
+  /* level check: half a sound hole as a twin-needle VU meter */
+  .vu { display: block; width: 560px; height: 330px; margin: 0 auto; }
+  .vu .sc { fill: var(--ring1); font-size: 11px; }
+  .vu .rim { stroke: var(--ring1); } .vu .rim2 { stroke: var(--ring2); }
+  .adv { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin: 6px 0 0; padding: 0; list-style: none; }
+  .adv li { padding: 6px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--card-line); font-size: 12.5px; }
+  .adv .good { color: var(--good); } .adv .fix { color: var(--warn); font-weight: 600; }
+  /* recording: strings as meters, the rosette fills in as bands are learned */
+  .strings { margin: 6px auto 0; width: 620px; }
+  .str { display: grid; grid-template-columns: 60px 1fr 70px; align-items: center; gap: 10px; height: 24px; font-size: 12.5px; }
+  .str .line { position: relative; height: 3px; border-radius: 2px; background: linear-gradient(#c9c2b4, #8d8576); box-shadow: 0 1px 1px rgba(0,0,0,.25); }
+  .str .line.wound { height: 4px; background: repeating-linear-gradient(90deg, #b08a4e 0 2px, #7d5d2c 2px 3px); }
+  .str .glow { position: absolute; left: 0; top: -5px; bottom: -5px; width: 0; border-radius: 7px; filter: blur(2px);
+               background: linear-gradient(90deg, rgba(242,162,76,0), rgba(242,162,76,.6)); transition: width .08s; }
+  .str.clip .glow { background: linear-gradient(90deg, rgba(210,58,42,0), rgba(210,58,42,.8)); }
+  .str .val { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .str.clip .val { color: var(--bad); font-weight: 700; }
+  .rhole { position: relative; width: 440px; height: 440px; margin: 8px auto 0; }
+  .rhole svg { position: absolute; inset: 0; }
+  .inner { position: absolute; inset: 62px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, #3a2213, #160b05 70%);
+           display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #f2d6a8;
+           box-shadow: inset 0 10px 30px rgba(0,0,0,.6); padding: 0 34px; }
+  .inner .rec { font-size: 11.5px; color: #e9c48c; }
+  .inner .t { font: 700 26px/1.15 Georgia, serif; margin-top: 8px; color: #fff1db; }
+  .inner .d { font-size: 12.5px; max-width: 240px; margin-top: 6px; color: #e3c89d; }
+  .inner .n { font: 700 60px/1 Georgia, serif; color: #f5a94a; margin-top: 10px; font-variant-numeric: tabular-nums; min-height: 60px; }
+  .inner .x { font-size: 12px; color: #c9a874; margin-top: 6px; max-width: 240px; }
+  .inner .extra { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+                  color: #2a160a; background: #f5a94a; border-radius: 9px; padding: 2px 9px; margin-top: 8px; }
+  .ros .tile { stroke: #3b2210; stroke-width: 1.2; transition: fill .4s; }
+  .ros .tile.learning { fill: rgba(123,74,32,.10); } .ros .tile.ok { fill: url(#abalone-ros); } .ros .tile.weak { fill: #e9913e; }
+  .ros .tile.quiet { fill: none; stroke: #b9925e; stroke-dasharray: 3 3; }
+  .ros .lbl { fill: var(--ring1); font-size: 11px; }
+  .cap { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #e2483c; margin-right: 6px; animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  .listen { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
   .seg { display: inline-flex; border: 1px solid var(--btn-line); border-radius: 16px; overflow: hidden; }
   .seg button { border: none; border-radius: 0; background: transparent; padding: 4px 14px; color: var(--btn-text); }
   .seg button.on { background: linear-gradient(var(--accent-hi), var(--accent)); color: var(--go-text); font-weight: 650; }
   .listen input[type=range] { width: 110px; accent-color: var(--accent); }
-  .meters { display: grid; grid-template-columns: 70px 1fr 64px; gap: 8px 10px; align-items: center; margin-top: 12px; }
-  .meter { position: relative; height: 14px; border-radius: 7px; background: rgba(0,0,0,.18); overflow: hidden; }
-  .meter .zone { position: absolute; top: 0; bottom: 0; background: rgba(90,180,90,.28); }
-  .meter .bar { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #5aa35a, #d9b03a 80%, #d9782a); transition: width .06s; }
-  .meter .hold { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); }
-  .meter.clip { box-shadow: 0 0 0 2px var(--bad); }
-  .mval { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 11.5px; text-align: right; }
-  .advice { margin: 8px 0 0; padding: 0; list-style: none; }
-  .advice li { margin: 3px 0; } .advice .good { color: var(--good); } .advice .fix { color: var(--warn); font-weight: 600; }
-  .stage { text-align: center; padding: 14px 6px 6px; }
-  .stage .big { font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
-  .stage .detail { font-size: 14px; margin: 6px auto 0; max-width: 460px; }
-  .stage .count { font-size: 40px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; margin-top: 8px; }
-  .stage .next { color: var(--muted); margin-top: 4px; }
-  .prog { height: 6px; border-radius: 3px; background: rgba(0,0,0,.18); overflow: hidden; margin-top: 12px; }
-  .prog div { height: 100%; background: linear-gradient(90deg, var(--accent-hi), var(--accent)); }
-  .bands { display: flex; gap: 3px; align-items: flex-end; height: 34px; max-width: 460px; margin: 16px auto 0; }
-  .bands i { flex: 1; border-radius: 2px; background: rgba(0,0,0,.14); height: 30%; transition: height .4s, background .4s; }
-  .bands i.ok { background: var(--good); height: 100%; }
-  .bands i.weak { background: var(--accent); }
-  .bands i.quiet { background: transparent; border: 1px dashed var(--card-line); height: 20%; }
-  .bandaxis { display: flex; justify-content: space-between; max-width: 460px; margin: 3px auto 0; }
-  .stage .extra { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
-                  color: var(--go-text); background: var(--accent); border-radius: 9px; padding: 2px 9px; margin-bottom: 4px; }
-  .rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #d23a2a; margin-right: 6px; animation: blink 1s infinite; }
-  @keyframes blink { 50% { opacity: .25; } }
+  .listen select { border-radius: 14px; padding: 3px 10px; }
+  /* results */
+  .res { display: grid; grid-template-columns: 300px 1fr; gap: 26px; align-items: center; margin-top: 10px; }
+  .donehole { position: relative; width: 290px; height: 290px; }
+  .donehole svg { position: absolute; inset: 0; }
+  .donehole .in { position: absolute; inset: 40px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3a2213, #160b05 72%);
+                  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #f2d6a8;
+                  box-shadow: inset 0 10px 30px rgba(0,0,0,.6); }
+  .donehole .k { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #c9a874; }
+  .donehole .big { font: 700 56px/1 Georgia, serif; color: #f5a94a; margin: 6px 0 2px; }
+  .donehole .s { font-size: 12.5px; color: #e3c89d; }
+  .score h3 { margin: 0 0 2px; font: 700 18px Georgia, serif; }
+  .score .sub2 { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .bar { display: grid; grid-template-columns: 96px 1fr 58px; gap: 10px; align-items: center; margin: 8px 0; font-size: 12.5px; }
+  .bar .tr { height: 12px; border-radius: 6px; background: rgba(123,74,32,.15); overflow: hidden; }
+  .bar .tr i { display: block; height: 100%; border-radius: 6px; }
+  .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .bar.best { font-weight: 700; } .bar.best .v { color: var(--text); }
+  .cards { display: flex; gap: 12px; margin-top: 14px; }
+  .card { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 9px 12px; font-size: 12px; }
+  .card b { display: block; font: 700 14px Georgia, serif; margin-bottom: 1px; }
+  .card .m { color: var(--muted); }
+  .card button { border: none; background: transparent; padding: 0; margin-top: 5px; color: var(--accent); font-weight: 650; }
+  .pedal { max-width: 640px; margin: 14px auto 0; padding: 9px 14px; border-left: 3px solid var(--accent); background: var(--card);
+           font-size: 12px; border-radius: 0 8px 8px 0; }
+  .resnotes { max-width: 640px; margin: 10px auto 0; font-size: 12px; }
+  .resnotes p { margin: 4px 0; }
+  .foot { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+  .foot button:not(.primary) { border-radius: 20px; padding: 8px 18px; font-weight: 650; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -134,37 +205,85 @@
     <circle cx="512" cy="512" r="226" fill="none" stroke="#3b2210" stroke-width="7" stroke-dasharray="14 10"/>
     <circle cx="512" cy="512" r="205" fill="#22130a"/>
     <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512" fill="none" stroke="#f5a94a" stroke-width="26" stroke-linecap="round"/></g></svg>
-  <div><h1>ToneGrain</h1><p class="sub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
+  <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
 </div>
 
 <div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button></div>
 
 <div class="panel" id="recordMode">
-  <div class="steps"><div id="st1" class="on">1 · Inputs</div><div id="st2">2 · Levels</div><div id="st3">3 · Record</div></div>
+  <div class="steps"><div id="st1" class="on">Inputs</div><div id="st2">Levels</div><div id="st3">Record</div><div id="st4">Done</div></div>
 
   <div id="recInputs">
-    <div class="row">
-      <span>Interface</span><select id="dev"></select>
-      <span>Pickup input</span><select id="chP"></select>
-      <span>Mic input</span><select id="chM"></select>
+    <div class="iface"><span>Interface</span><select id="dev"></select></div>
+    <div class="stagewrap">
+      <svg class="cables" width="740" height="470" aria-hidden="true">
+        <path d="M30 196 C-10 286, 120 406, 300 346"/><path d="M710 196 C750 286, 620 406, 440 346"/></svg>
+      <div class="lhole"><div class="label">
+        <div class="brand">ToneGrain</div>
+        <div class="f"><span>Instrument</span><input type="text" id="instrument" placeholder="e.g. 1958 Martin D-28" spellcheck="false"></div>
+        <div class="f"><span>Microphone</span><input type="text" id="microphone" placeholder="e.g. SDC cardioid 20 cm" spellcheck="false"></div>
+        <div class="no" id="labelNo"></div></div></div>
+      <div class="jack" style="left:20px;top:150px">
+        <div class="obj"><svg width="150" height="60" viewBox="0 0 150 60" aria-hidden="true"><defs>
+          <linearGradient id="chr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#b9b4aa"/><stop offset="1" stop-color="#6e695f"/></linearGradient>
+          <linearGradient id="brs" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffe7a8"/><stop offset=".5" stop-color="#c9952e"/><stop offset="1" stop-color="#7a5414"/></linearGradient></defs>
+          <path d="M0 30 H40" stroke="#1d1712" stroke-width="9"/><rect x="38" y="18" width="20" height="24" rx="3" fill="#1d1712"/>
+          <rect x="56" y="16" width="46" height="28" rx="5" fill="url(#chr)"/><rect x="100" y="24" width="30" height="12" fill="url(#brs)"/>
+          <rect x="130" y="25" width="4" height="10" fill="#1d1712"/><path d="M134 24 h8 a6 6 0 0 1 0 12 h-8z" fill="url(#brs)"/></svg></div>
+        <h4>Pickup <small>¼″ jack</small></h4><p>Hi-Z / instrument input</p><select id="chP"></select></div>
+      <div class="jack" style="left:530px;top:150px">
+        <div class="obj"><svg width="150" height="60" viewBox="0 0 150 60" aria-hidden="true">
+          <path d="M150 30 H112" stroke="#1d1712" stroke-width="9"/><path d="M114 20 L96 16 V44 L114 40Z" fill="#1d1712"/>
+          <rect x="34" y="12" width="64" height="36" rx="6" fill="url(#chr)"/><rect x="40" y="16" width="52" height="3" fill="rgba(255,255,255,.6)"/>
+          <rect x="18" y="20" width="18" height="20" rx="2" fill="#4a4540"/><rect x="6" y="22" width="14" height="3" rx="1" fill="#e9d38a"/>
+          <rect x="6" y="29" width="14" height="3" rx="1" fill="#e9d38a"/><rect x="6" y="36" width="14" height="3" rx="1" fill="#e9d38a"/></svg></div>
+        <h4>Microphone <small>XLR</small></h4><p>mic input, phantom if needed</p><select id="chM"></select></div>
+      <div class="jack hp">
+        <div class="obj"><svg width="110" height="40" viewBox="0 0 110 40" aria-hidden="true"><path d="M110 20 H80" stroke="#6b4626" stroke-width="6"/>
+          <rect x="58" y="11" width="24" height="18" rx="4" fill="#3b2210"/><rect x="34" y="15" width="26" height="10" fill="#c9952e"/>
+          <path d="M34 15 h-6 a5 5 0 0 0 0 10 h6z" fill="#c9952e"/><rect x="44" y="15" width="2" height="10" fill="#1d1712"/></svg></div>
+        <p style="margin-top:6px">Headphones <select id="listenOut"></select></p></div>
     </div>
-    <div class="row" style="margin-top:10px">
-      <span>Instrument</span><input type="text" id="instrument" placeholder="e.g. 1958 Martin D-28" style="width:170px">
-      <span>Microphone</span><input type="text" id="microphone" placeholder="e.g. SDC cardioid 20 cm" style="width:190px">
-    </div>
-    <p class="hint" style="margin:4px 0 0">Used to name the take and its IRs, and saved in the profile. Remembered for next time.</p>
-    <div class="row" style="margin-top:10px">
-      <span>Headphones</span><select id="listenOut"></select>
-      <span class="hint" id="listenHint"></span>
-    </div>
-    <div class="row" style="margin-top:10px"><button class="primary" id="useInputs">Use these inputs</button></div>
-    <p class="hint" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
+    <div class="row center"><button class="primary" id="useInputs">Use these inputs</button></div>
+    <p class="hint center">Write on the label to name the take; it's saved in the profile and remembered for next time.</p>
+    <p class="hint center" id="listenHint"></p>
+    <p class="hint center" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
   </div>
 
-  <div class="meters hidden" id="meterBox">
-    <span>Pickup</span><div class="meter" id="mP"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vP">–</span>
-    <span>Mic</span><div class="meter" id="mM"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vM">–</span>
+  <div id="recLevels" class="hidden">
+    <svg class="vu" id="vu" viewBox="0 0 560 330" aria-label="Peak levels"></svg>
+    <ul class="adv" id="advice"></ul>
+    <p class="hint center" id="lvlStatus">Press Check levels, then play your loudest for 10 seconds: hard strums and hard single notes.</p>
+    <div class="row center" style="margin-top:10px">
+      <button class="primary" id="checkLevels">Check levels</button>
+    </div>
+    <div class="row center" style="margin-top:12px">
+      <span>Length</span><select id="minutes"><option value="1">1 minute</option><option value="2">2 minutes</option></select>
+      <button class="primary" id="recStart" disabled>Start recording</button>
+      <button id="changeInputs">Change inputs</button>
+    </div>
   </div>
+
+  <div id="recStage" class="hidden">
+    <div class="strings">
+      <div class="str" id="strP"><span>Pickup</span><div class="line wound"><div class="glow" id="gP"></div></div><span class="val" id="sP">–</span></div>
+      <div class="str" id="strM"><span>Mic</span><div class="line"><div class="glow" id="gM"></div></div><span class="val" id="sM">–</span></div>
+    </div>
+    <div class="rhole"><svg class="ros" id="ros" viewBox="0 0 440 440"></svg>
+      <div class="inner">
+        <div class="rec"><span class="rec-dot"></span><span id="recClock"></span></div>
+        <div id="sExtra" class="extra hidden">Extra, to fill a gap</div>
+        <div class="t" id="sTitle"></div>
+        <div class="d" id="sDetail"></div>
+        <div class="n" id="sCount"></div>
+        <div class="x" id="sNext"></div>
+      </div></div>
+    <div class="cap" id="sBandsLbl">The rosette fills in as each frequency band is learned</div>
+    <div class="row center" style="margin-top:8px"><button id="recCancel">Cancel</button></div>
+  </div>
+
+  <div id="recResultSlot"></div>
+  <div id="recMsg" class="hint center" style="margin-top:8px"></div>
 
   <div class="listen hidden" id="listenBox">
     <span>Listen</span>
@@ -173,37 +292,8 @@
     <select id="listenBlock" title="Smaller buffers mean less delay but more risk of clicks">
       <option value="16">Lowest delay</option><option value="32">Low delay</option>
       <option value="64">Safe</option><option value="128">Safest</option></select>
-    <span class="hint" id="listenState"></span>
   </div>
-
-  <div id="recLevels" class="hidden">
-    <div class="row" style="margin-top:12px">
-      <button id="checkLevels">Check levels</button>
-      <span id="lvlStatus" class="hint">Press, then play your loudest for 10 seconds: hard strums and hard single notes.</span>
-    </div>
-    <ul class="advice" id="advice"></ul>
-    <div class="row" style="margin-top:10px">
-      <span>Length</span><select id="minutes"><option value="1">1 minute</option><option value="2">2 minutes</option></select>
-      <button class="primary" id="recStart" disabled>Start recording</button>
-      <button id="changeInputs">Change inputs</button>
-    </div>
-  </div>
-
-  <div id="recStage" class="hidden">
-    <div class="stage">
-      <div><span class="rec-dot"></span><span class="hint" id="recClock"></span></div>
-      <div id="sExtra" class="extra hidden">Extra, to fill a gap</div>
-      <div class="big" id="sTitle"></div>
-      <div class="detail" id="sDetail"></div>
-      <div class="count" id="sCount"></div>
-      <div class="next" id="sNext"></div>
-      <div class="prog"><div id="sProg" style="width:0"></div></div>
-      <div class="bands" id="sBands" title="How settled each frequency band of the filter is"></div>
-      <div class="bandaxis hint"><span>low</span><span id="sBandsLbl">What the app has learned</span><span>high</span></div>
-    </div>
-    <div class="row" style="justify-content:center;margin-top:10px"><button id="recCancel">Cancel</button></div>
-  </div>
-  <div id="recMsg" class="hint" style="margin-top:8px"></div>
+  <p class="hint center" id="listenState" style="margin-top:4px"></p>
 </div>
 
 <div class="panel hidden" id="filesMode">
@@ -219,8 +309,10 @@
   </div>
 </div>
 
-<div class="panel">
-  <div class="opts">
+<div id="resultHome"><div class="panel hidden" id="result"></div></div>
+
+<details class="panel" id="optsWrap"><summary>IR options</summary>
+  <div class="opts" style="margin-top:10px">
     <label for="name">Name</label>
     <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
@@ -245,7 +337,7 @@
     <label><input type="checkbox" id="check" checked> Quality check</label>
     <span class="hint">score the IR on the last quarter of the take, held out (adds a few seconds)</span>
   </div>
-</div>
+</details>
 
 <div class="panel">
   <div class="row">
@@ -258,7 +350,6 @@
   <details id="logWrap"><summary>Details</summary><pre id="log"></pre></details>
 </div>
 
-<div class="panel hidden" id="result"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -329,29 +420,91 @@ function log(line) {
   if ($("status").querySelector(".spinner")) setStatus(last.length > 90 ? last.slice(0, 90) + "…" : last, "", true);
 }
 
+const SVGNS = "http://www.w3.org/2000/svg";
+const ABALONE = (id) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fc7a8"/><stop offset=".35" stop-color="#3f8f7a"/><stop offset=".6" stop-color="#8bb9d8"/><stop offset="1" stop-color="#2f6b55"/></linearGradient>`;
+const polar = (cx, cy, r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+function tilePath(cx, cy, ri, ro, A, B) {
+  const [ax, ay] = polar(cx, cy, ri, A), [bx, by] = polar(cx, cy, ro, A), [c, d] = polar(cx, cy, ro, B), [ex, ey] = polar(cx, cy, ri, B);
+  return `M${ax} ${ay} L${bx} ${by} A${ro} ${ro} 0 0 1 ${c} ${d} L${ex} ${ey} A${ri} ${ri} 0 0 0 ${ax} ${ay}Z`;
+}
+function arcPath(cx, cy, r, a0, a1) {
+  const [x0, y0] = polar(cx, cy, r, a0), [x1, y1] = polar(cx, cy, r, a1);
+  return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1}`;
+}
+const fmtHz = hz => hz >= 1000 ? (hz / 1000).toFixed(1) + " kHz" : Math.round(hz) + " Hz";
+const fmtDb = db => (db < 0 ? "−" : "") + Math.abs(db).toFixed(1) + " dB";
+
 function showResult(r) {
   const files = r.files.filter(f => f.endsWith(".wav") || f.endsWith(".txt"));
-  let html = `<h2>IRs ready</h2>`;
-  html += `<div class="row"><span class="path">${esc(r.out_dir)}</span><button id="reveal">Show in Finder</button></div>`;
-  html += `<table>${files.map(f => `<tr><td>${esc(f.split("/").pop())}</td></tr>`).join("")}</table>`;
-  if (r.recording) html += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
-  const fitted = Object.keys(r.peak_fit_hz || {});
-  if (fitted.length) html += `<p>Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
-  html += r.makeup_gain_db > 0
-    ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
-    : `<p class="gain">No make-up gain needed: the processed sound is as loud as the bypassed pickup.</p>`;
-  if (r.check) {
-    const c = r.check;
-    html += `<p>Quality check on the last ${Math.round(c.heldout_seconds)} s, held out (distance to the mic; lower is closer):</p>
-      <table><tr><td>Raw pickup</td><td class="num">${c.raw_pickup.toFixed(2)} dB</td></tr>
-      ${"fitted_eq" in c ? `<tr><td>Fitted EQ</td><td class="num">${c.fitted_eq.toFixed(2)} dB</td></tr>` : ""}
-      <tr class="best"><td>Pedal IR</td><td class="num">${c.pedal_ir.toFixed(2)} dB</td></tr></table>`;
+  const irs = files.filter(f => f.endsWith(".wav"));
+  const inRecord = rec.inputsOpen && !$("recordMode").classList.contains("hidden");
+  const c = r.check;
+  const close = c ? Math.round(100 * (c.raw_pickup - c.pedal_ir) / c.raw_pickup) : null;
+  let hole = close !== null && close > 0
+    ? `<div class="k">Closer to the mic</div><div class="big">${close}%</div><div class="s">than the bare pickup</div>`
+    : `<div class="k">Done</div><div class="big">✓</div><div class="s">IRs ready</div>`;
+  let score = "";
+  if (c) {
+    const max = Math.max(c.raw_pickup, c.fitted_eq || 0, c.pedal_ir);
+    const bar = (name, v, bg, best) => `<div class="bar${best ? " best" : ""}"><span>${name}</span><span class="tr"><i style="width:${(100 * v / max).toFixed(1)}%;background:${bg}"></i></span><span class="v">${v.toFixed(1)} dB</span></div>`;
+    score = `<h3>How close to the mic?</h3><div class="sub2">Average difference from the mic. Shorter is closer.</div>`
+      + bar("Bare pickup", c.raw_pickup, "#a7998a")
+      + ("fitted_eq" in c ? bar("Simple EQ", c.fitted_eq, "#c9a46c") : "")
+      + bar("Your IR", c.pedal_ir, "linear-gradient(90deg,#f4a650,#d9782a)", true);
+  } else {
+    score = `<h3>IRs ready</h3>`;
   }
-  if (r.warnings.length) html += `<details><summary>${r.warnings.length} recording warning(s)</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
-  html += `<p class="hint">On the pedal: import with the original offset and set the IR length to 200 ms.</p>`;
-  $("result").innerHTML = html;
-  $("result").classList.remove("hidden");
-  $("reveal").onclick = () => window.pywebview.api.reveal(files[0] || r.out_dir);
+  const cov = r.coverage;
+  if (cov && cov.needed) {
+    const bits = [`${cov.learned} of ${cov.needed} bands learned`];
+    bits.push(cov.topups ? `${cov.topups} extra step${cov.topups === 1 ? "" : "s"}` : "no extra steps needed");
+    score += `<div class="sub2" style="margin-top:6px">${bits.join(" · ")}</div>`;
+  }
+  score += `<div class="cards">${irs.map((f, i) => {
+    const base = f.split("/").pop();
+    const variant = (base.match(/ - (\w+)\.wav$/) || [])[1];
+    const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : base;
+    const meta = variant === "stage" ? "body boost capped, for feedback" : "200 ms · 48 kHz · 24-bit";
+    return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
+  }).join("")}</div>`;
+  let notes = "";
+  notes += r.makeup_gain_db > 0
+    ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
+    : "";
+  const fitted = Object.keys(r.peak_fit_hz || {});
+  if (fitted.length) notes += `<p class="hint">Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
+  if (r.recording) notes += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
+  if (r.warnings.length) notes += `<details><summary>${r.warnings.length} note${r.warnings.length === 1 ? "" : "s"} about the recording</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+  const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
+      <div class="score">${score}</div></div>
+    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body boom feeds back.</div>
+    <div class="resnotes">${notes}</div>
+    <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
+  const box = $("result");
+  box.innerHTML = html;
+  box.classList.toggle("panel", !inRecord);
+  (inRecord ? $("recResultSlot") : $("resultHome")).appendChild(box);
+  box.classList.remove("hidden");
+  drawDoneRing(cov);
+  $("reveal").onclick = () => window.pywebview.api.reveal(irs[0] || r.out_dir);
+  box.querySelectorAll(".card button").forEach(b => b.onclick = () => window.pywebview.api.reveal(irs[Number(b.dataset.i)]));
+  if (inRecord) {
+    $("again").onclick = () => rec.reset("");
+    rec.showDone();
+  }
+}
+
+function drawDoneRing(cov) {
+  const n = cov && cov.bands ? cov.bands.length : 22, cx = 145, cy = 145;
+  let h = `<defs>${ABALONE("abalone-done")}</defs>`;
+  h += `<circle cx="${cx}" cy="${cy}" r="142" fill="none" style="stroke:var(--ring1)" stroke-width="4"/>`;
+  h += `<circle cx="${cx}" cy="${cy}" r="135" fill="none" style="stroke:var(--ring2)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  for (let i = 0; i < n; i++) {
+    const A = 2 * Math.PI * i / n + 0.012, B = 2 * Math.PI * (i + 1) / n - 0.012;
+    h += `<path d="${tilePath(cx, cy, 108, 129, A, B)}" fill="url(#abalone-done)" stroke="#3b2210" stroke-width="1.2"/>`;
+  }
+  h += `<circle cx="${cx}" cy="${cy}" r="104" fill="none" style="stroke:var(--ring1)" stroke-width="3"/>`;
+  $("doneRing").innerHTML = h;
 }
 
 window.app = {
@@ -361,7 +514,6 @@ window.app = {
     else if (event === "done") {
       setStatus("Done.", "");
       showResult(data);
-      if (rec.inputsOpen) rec.reset("Done. You can record another take, or change the settings and record again.");
       window.pywebview.api.state().then(render);
     } else if (event === "take_done") {
       rec.onTakeDone(data);
@@ -370,6 +522,7 @@ window.app = {
     } else if (event === "failed") {
       setStatus("Failed: " + data, "bad");
       $("logWrap").open = true;
+      if (rec.inputsOpen && !rec.recording) rec.reset("Making the IRs failed: " + data);
       window.pywebview.api.state().then(render);
     }
   },
@@ -377,8 +530,13 @@ window.app = {
 
 
 // ------------------------------------------------------------------ recording
+const VU = { cx: 280, cy: 300, lo: -40, hi: 0 };
+VU.angle = db => (-0.42 * Math.PI) + 0.84 * Math.PI * ((Math.max(VU.lo, Math.min(VU.hi + 1, db)) - VU.lo) / (VU.hi - VU.lo));
+
+const ROS = { cx: 220, cy: 220, a0: -0.8 * Math.PI, a1: 0.8 * Math.PI, ri: 166, ro: 190, n: 0 };
+
 const rec = {
-  api: null, devices: [], timer: null, checking: false, recording: false, inputsOpen: false,
+  api: null, devices: [], timer: null, checking: false, recording: false, inputsOpen: false, shown: {P: -99, M: -99},
 
   wire(api) {
     this.api = api;
@@ -404,15 +562,30 @@ const rec = {
     $("recordMode").classList.toggle("hidden", m !== "rec");
     $("filesMode").classList.toggle("hidden", m !== "files");
     $("make").classList.toggle("hidden", m !== "files");
+    $("result").classList.add("hidden");
+    $("optsWrap").open = m === "files";
+    if (m === "rec" && this.inputsOpen && !this.recording && $("recLevels").classList.contains("hidden")) this.reset("");
+  },
+
+  setSub(what) {
+    const who = [$("instrument").value.trim(), $("microphone").value.trim()].filter(Boolean);
+    $("hdSub").textContent = what ? [...who, what].join(" · ") : "Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms";
+  },
+
+  labelDate() {
+    const d = new Date(), z = n => String(n).padStart(2, "0");
+    $("labelNo").textContent = `No. ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} · ${z(d.getHours())}:${z(d.getMinutes())}`;
   },
 
   async loadDevices() {
+    this.labelDate();
+    this.drawVu();
     const r = await this.api.list_inputs();
     this.devices = r.devices || [];
     if (r.error) { $("recMsg").textContent = r.error; return; }
     const usable = this.devices.filter(d => d.usable);
     if (!usable.length) { $("recMsg").textContent = "No interface with two or more inputs found. Connect your interface and reopen the app."; return; }
-    $("dev").innerHTML = usable.map(d => `<option value="${d.index}">${esc(d.name)} (${d.channels} in)</option>`).join("");
+    $("dev").innerHTML = usable.map(d => `<option value="${d.index}">${esc(d.name)} · ${d.channels} in</option>`).join("");
     const saved = r.saved;
     if (saved && usable.some(d => d.index === saved.device)) $("dev").value = saved.device;
     this.fillChannels(saved);
@@ -431,10 +604,10 @@ const rec = {
     $("listenOut").innerHTML = lo;
     $("listenOut").value = saved && saved.device === d.index && saved.listen_out !== undefined ? saved.listen_out : (outs >= 2 ? 1 : 0);
     $("listenHint").textContent = outs >= 2
-      ? "Hear the pickup turn into the learned sound. Mute these inputs in your interface's own monitor mixer, and use closed headphones."
+      ? "In the headphones you'll hear the pickup turn into the learned sound. Mute these inputs in your interface's own monitor mixer, and use closed headphones."
       : "This interface has no outputs to listen on.";
     $("devHint").textContent = (d.default_rate !== 48000 ? `This interface is set to ${d.default_rate / 1000} kHz; ToneGrain will switch it to 48 kHz. ` : "")
-      + "Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.";
+      + "Turn off any effects, EQ, compression or low-cut on the interface for both inputs.";
   },
 
   async useInputs() {
@@ -442,14 +615,14 @@ const rec = {
     const r = await this.api.open_inputs(Number($("dev").value), Number($("chP").value), Number($("chM").value), Number($("listenOut").value || 0));
     if (!r.ok) { $("recMsg").textContent = "Couldn't open the inputs: " + r.error; return; }
     $("listenBox").classList.toggle("hidden", !r.listen);
+    $("listenState").classList.toggle("hidden", !r.listen);
     if (r.listen) { $("listenVol").value = r.listen.volume_db; this.showListen(r.listen); }
-    if (r.listen_error) $("recMsg").textContent = r.listen_error;
     this.inputsOpen = true;
-    $("recMsg").textContent = "";
+    $("recMsg").textContent = r.listen_error || "";
     $("recInputs").classList.add("hidden");
-    $("meterBox").classList.remove("hidden");
     $("recLevels").classList.remove("hidden");
     this.stepTo(2);
+    this.setSub("level check");
     this.poll();
   },
 
@@ -458,11 +631,15 @@ const rec = {
     await this.api.close_inputs();
     this.inputsOpen = false;
     $("recInputs").classList.remove("hidden");
-    $("meterBox").classList.add("hidden");
     $("listenBox").classList.add("hidden");
+    $("listenState").classList.add("hidden");
     $("recLevels").classList.add("hidden");
+    $("result").classList.add("hidden");
     $("advice").innerHTML = ""; $("recStart").disabled = true;
+    $("checkLevels").classList.add("primary"); $("checkLevels").textContent = "Check levels";
+    this.labelDate();
     this.stepTo(1);
+    this.setSub("");
   },
 
   showListen(l) {
@@ -480,19 +657,57 @@ const rec = {
   },
 
   stepTo(n) {
-    [1, 2, 3].forEach(i => { $("st" + i).classList.toggle("on", i === n); $("st" + i).classList.toggle("done", i < n); });
+    [1, 2, 3, 4].forEach(i => { $("st" + i).classList.toggle("on", i === n); $("st" + i).classList.toggle("done", i < n); });
   },
 
-  pct(db) { return Math.max(0, Math.min(100, (db + 60) / 60 * 100)); },
+  // the level-check meter: half a sound hole whose rosette is the scale; -15..-5 dBFS (the target) is abalone
+  drawVu() {
+    const {cx, cy} = VU, P = (r, a) => polar(cx, cy, r, a);
+    let h = `<defs>${ABALONE("abalone-vu")}<radialGradient id="vuhole" cx="50%" cy="80%" r="80%"><stop offset="0" stop-color="#3a2213"/><stop offset=".7" stop-color="#160b05"/></radialGradient></defs>`;
+    h += `<path d="M${cx - 250} ${cy} A250 250 0 0 1 ${cx + 250} ${cy}" fill="none" class="rim" stroke-width="6"/>`;
+    h += `<path d="${arcPath(cx, cy, 240, -Math.PI / 2, Math.PI / 2)}" fill="none" class="rim2" stroke-width="2" stroke-dasharray="6 4"/>`;
+    for (let d = VU.lo; d < VU.hi; d += 2.5) {
+      const fill = d >= -15 && d < -5 ? "url(#abalone-vu)" : d >= -5 ? "#c2473a" : "#ecd6ab";
+      h += `<path d="${tilePath(cx, cy, 200, 228, VU.angle(d) + 0.006, VU.angle(d + 2.5) - 0.006)}" fill="${fill}" stroke="#3b2210" stroke-width="1"/>`;
+    }
+    for (const d of [-40, -30, -20, -15, -10, -5, 0]) {
+      const [x, y] = P(262, VU.angle(d));
+      h += `<text x="${x}" y="${y}" text-anchor="middle" class="sc">${d}</text>`;
+    }
+    h += `<path d="M${cx - 194} ${cy} A194 194 0 0 1 ${cx + 194} ${cy} Z" fill="url(#vuhole)"/>`;
+    h += `<text x="${cx}" y="${cy - 52}" text-anchor="middle" font-size="11" fill="#c9a874" letter-spacing="2">PEAK dBFS</text>`;
+    h += `<circle cx="${cx - 118}" cy="${cy - 24}" r="5" fill="#f5a94a"/><text x="${cx - 108}" y="${cy - 20}" font-size="12" fill="#f5a94a" font-weight="700">Pickup <tspan id="vP" font-weight="400">–</tspan></text>`;
+    h += `<circle cx="${cx + 30}" cy="${cy - 24}" r="5" fill="#f2e6cc"/><text x="${cx + 40}" y="${cy - 20}" font-size="12" fill="#f2e6cc" font-weight="700">Mic <tspan id="vM" font-weight="400">–</tspan></text>`;
+    for (const [id, col, w] of [["M", "#f2e6cc", 3], ["P", "#f5a94a", 4]]) {
+      h += `<g id="hold${id}"><line x1="${cx}" y1="${cy - 180}" x2="${cx}" y2="${cy - 196}" stroke="${col}" stroke-width="3"/></g>`;
+      h += `<g id="needle${id}"><line x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy - 186}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" style="filter:drop-shadow(0 0 4px ${col})"/></g>`;
+    }
+    h += `<circle cx="${cx}" cy="${cy}" r="16" fill="#7b4a20" stroke="#3b2210" stroke-width="3"/>`;
+    $("vu").innerHTML = h;
+    this.needle("P", -99, -99); this.needle("M", -99, -99);
+  },
+
+  needle(id, db, hold) {
+    const deg = a => (a * 180 / Math.PI).toFixed(2);
+    $("needle" + id).setAttribute("transform", `rotate(${deg(VU.angle(db))} ${VU.cx} ${VU.cy})`);
+    $("hold" + id).setAttribute("transform", `rotate(${deg(VU.angle(hold))} ${VU.cx} ${VU.cy})`);
+    $("hold" + id).style.opacity = hold <= VU.lo ? 0 : 1;
+  },
 
   draw(id, m) {
-    const el = $("m" + id);
-    el.querySelector(".zone").style.left = this.pct(-15) + "%";
-    el.querySelector(".zone").style.width = (this.pct(-5) - this.pct(-15)) + "%";
-    el.querySelector(".bar").style.width = this.pct(m.peak_db) + "%";
-    el.querySelector(".hold").style.left = this.pct(m.hold_db) + "%";
-    el.classList.toggle("clip", m.clipped);
-    $("v" + id).textContent = m.clipped ? "CLIP" : (m.hold_db <= -99 ? "–" : m.hold_db.toFixed(1) + " dB");
+    // needle ballistics: rise at once, fall at about 20 dB/s
+    const shown = this.shown[id] = Math.max(m.peak_db, this.shown[id] - 1.6);
+    const txt = m.clipped ? "CLIP" : (m.hold_db <= -99 ? "–" : fmtDb(m.hold_db));
+    if (!$("recLevels").classList.contains("hidden")) {
+      this.needle(id, shown, m.hold_db);
+      $("v" + id).textContent = txt;
+      if (m.clipped) $("v" + id).setAttribute("fill", "#ff6b5e"); else $("v" + id).removeAttribute("fill");
+    }
+    if (!$("recStage").classList.contains("hidden")) {
+      $("g" + id).style.width = Math.max(0, Math.min(100, (shown + 60) / 60 * 100)) + "%";
+      $("s" + id).textContent = txt;
+      $("str" + id).classList.toggle("clip", m.clipped);
+    }
   },
 
   poll() {
@@ -522,6 +737,7 @@ const rec = {
     const blocking = ["pickup", "mic"].some(k => !r[k].ok && r[k].action !== "up");
     $("recStart").disabled = blocking;
     $("recStart").title = blocking ? "Fix the levels first" : "";
+    $("checkLevels").classList.toggle("primary", blocking);
   },
 
   async start() {
@@ -532,40 +748,58 @@ const rec = {
     $("recLevels").classList.add("hidden");
     $("recStage").classList.remove("hidden");
     $("recMsg").textContent = "";
+    ROS.n = 0; this.drawRosette(null, 0);
     this.stepTo(3);
+    this.setSub("recording");
   },
 
   showScript(s) {
     $("sTitle").textContent = s.title;
     $("sExtra").classList.toggle("hidden", !s.topup);
-    this.showBands(s.coverage);
     $("sDetail").textContent = s.detail;
     $("sCount").textContent = s.extended ? "…" : Math.ceil(s.step_left);
     const soon = s.next && s.step_left <= 3 && !s.extended;
     $("sNext").textContent = s.next ? (soon ? `Get ready: ${s.next}` : "Next: " + s.next) : "";
-    $("sNext").style.color = soon ? "var(--accent)" : "";
+    $("sNext").style.color = soon ? "#f5a94a" : "";
     $("sNext").style.fontWeight = soon ? "700" : "";
-    $("sNext").style.fontSize = soon ? "16px" : "";
-    $("sProg").style.width = (100 * s.elapsed / s.total) + "%";
+    $("sNext").style.fontSize = soon ? "15px" : "";
     const left = Math.max(0, Math.ceil(s.total - s.elapsed));
-    $("recClock").textContent = s.extended ? "Recording · keep going" : `Recording · about ${left} s left`;
+    $("recClock").textContent = s.extended ? "Recording · keep going" : `Recording · ${left} s left`;
+    this.drawRosette(s.coverage, s.elapsed / s.total);
   },
 
-  showBands(c) {
-    if (!c) return;
-    const box = $("sBands");
-    if (box.children.length !== c.bands.length)
-      box.innerHTML = c.bands.map(() => "<i></i>").join("");
+  // the recording rosette: one tile per third-octave band, low at 7 o'clock round to high at 5 o'clock;
+  // tiles turn abalone as bands are learned. The thin outer ring shows the time through the take.
+  drawRosette(c, progress) {
+    const {cx, cy} = ROS, svg = $("ros");
+    const n = c && c.bands ? c.bands.length : (ROS.n || 22);
+    if (ROS.n !== n || !svg.querySelector(".tile")) {
+      ROS.n = n;
+      let h = `<defs>${ABALONE("abalone-ros")}</defs>`;
+      h += `<circle cx="${cx}" cy="${cy}" r="214" fill="none" style="stroke:var(--ring1)" stroke-width="5"/>`;
+      h += `<circle cx="${cx}" cy="${cy}" r="206" fill="none" style="stroke:var(--ring2)" stroke-width="2" stroke-dasharray="6 4"/>`;
+      h += `<path d="${arcPath(cx, cy, 199, 0, 2 * Math.PI * 0.9999)}" stroke="rgba(0,0,0,.12)" stroke-width="4" fill="none"/>`;
+      h += `<path id="rosProg" stroke="#d9782a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+      for (let i = 0; i < n; i++) {
+        const A = ROS.a0 + (ROS.a1 - ROS.a0) * i / n + 0.012, B = ROS.a0 + (ROS.a1 - ROS.a0) * (i + 1) / n - 0.012;
+        h += `<path class="tile learning" d="${tilePath(cx, cy, ROS.ri, ROS.ro, A, B)}"><title></title></path>`;
+      }
+      h += `<text class="lbl" x="${cx - 150}" y="${cy + 190}">low</text><text class="lbl" x="${cx + 128}" y="${cy + 190}">high</text>`;
+      h += `<circle cx="${cx}" cy="${cy}" r="160" fill="none" style="stroke:var(--ring1)" stroke-width="3"/>`;
+      svg.innerHTML = h;
+    }
+    const p = Math.max(0, Math.min(0.9999, progress || 0));
+    $("rosProg").setAttribute("d", p > 0.002 ? arcPath(cx, cy, 199, 0, 2 * Math.PI * p) : "");
+    if (!c || !c.bands) return;
+    const tiles = svg.querySelectorAll(".tile");
     c.bands.forEach((b, i) => {
-      const el = box.children[i];
-      el.className = b.state === "learning" ? "" : b.state;
-      if (b.state === "weak") el.style.height = Math.max(25, Math.min(85, 85 - 20 * (b.uncertainty_db - 1))) + "%";
-      else el.style.height = "";
-      const hz = b.hz >= 1000 ? (b.hz / 1000).toFixed(1) + " kHz" : b.hz + " Hz";
-      el.title = hz + (b.state === "ok" ? ": learned" : b.state === "weak" ? ": still settling"
-                 : b.state === "quiet" ? ": little energy, not needed" : ": listening");
+      tiles[i].setAttribute("class", "tile " + b.state);
+      tiles[i].firstChild.textContent = fmtHz(b.hz) + (b.state === "ok" ? ": learned" : b.state === "weak" ? ": still settling"
+        : b.state === "quiet" ? ": little energy, not needed" : ": listening");
     });
-    $("sBandsLbl").textContent = c.needed ? `Learned ${c.learned} of ${c.needed} bands` : "What the app has learned";
+    $("sBandsLbl").textContent = c.needed
+      ? `The rosette fills in as each frequency band is learned · ${c.learned} of ${c.needed}`
+      : "The rosette fills in as each frequency band is learned";
   },
 
   onTakeDone(d) {
@@ -577,17 +811,28 @@ const rec = {
       $("lvlStatus").textContent = "The take was saved but not used. Fix this and record again.";
       return;
     }
-    $("recMsg").textContent = "Recording saved. Making the IRs…";
+    $("recMsg").innerHTML = '<span class="spinner"></span>Recording saved. Making the IRs…';
+    this.setSub("making the IRs");
     setStatus("Making IRs…", "", true);
+  },
+
+  showDone() {
+    $("recLevels").classList.add("hidden");
+    $("recStage").classList.add("hidden");
+    $("recMsg").textContent = "";
+    this.stepTo(4);
+    this.setSub("IRs ready");
   },
 
   reset(msg) {
     this.recording = false;
     $("recStage").classList.add("hidden");
+    $("result").classList.add("hidden");
     $("recLevels").classList.remove("hidden");
     $("recStart").disabled = false;
     $("recMsg").textContent = msg;
     this.stepTo(2);
+    this.setSub("level check");
   },
 };
 
