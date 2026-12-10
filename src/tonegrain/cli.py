@@ -92,7 +92,7 @@ def cmd_make_irs(args) -> int:
                           low_cut_hz=args.low_cut, quack_cut_db=args.quack_cut, quack_hz=args.quack_hz,
                           air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check,
                           keep_level=not args.scale_to_fit,
-                          check_take=tuple(pair_files(args.check_take)) if args.check_take else None)
+                          check_take=tuple(str(f) for f in pair_files(args.check_take)) if args.check_take else None)
     r = make_pedal_irs(pickup, mic, args.out_dir, opts)
     print(f"\nIRs are in {r.out_dir}/")
     if r.makeup_gain_db > 0:

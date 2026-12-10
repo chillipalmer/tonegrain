@@ -57,6 +57,10 @@ class _Bridge:
     def script(self, minutes=1.0): return self._api.script(minutes)
     def start_take(self, options, minutes=1.0): return self._api.start_take(options, minutes)
     def cancel_take(self): return self._api.cancel_take()
+    def audition_sections(self, out_dir): return self._api.audition_sections(out_dir)
+    def audition_load(self, out_dir, pickup, mic, start, end):
+        return self._api.audition_load(out_dir, pickup, mic, start, end)
+    def audition_save(self, out_dir, entry): return self._api.audition_save(out_dir, entry)
 
 
 def main() -> int:
