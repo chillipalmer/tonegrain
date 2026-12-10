@@ -138,6 +138,7 @@ class Monitor:
         self._in = np.zeros((0, 2))
         self._out = np.zeros((0, 2))
         self._health = (time.monotonic(), 0)
+        self._started_output = False
         self.stepped_up = 0
 
     # control (any thread)
@@ -209,6 +210,9 @@ class Monitor:
             self._in = self._in[B:]
             self._out = np.concatenate([self._out, np.stack([y, y], 1)]) if len(self._out) else np.stack([y, y], 1)
         n = min(frames, len(self._out))
+        if n < frames and self._started_output:
+            self.underflows += 1  # a gap filled with silence: count it like a driver dropout
+        self._started_output |= n > 0
         outdata.fill(0)
         outdata[:n, self.out_ch:self.out_ch + 2] = self._out[:n]
         self._out = self._out[n:]
@@ -256,6 +260,7 @@ class Monitor:
         self.conv = PartitionedConvolver(self.block, MONITOR_TAPS, self.rate)
         self.fade_blocks = self.conv.fade_blocks
         self._in, self._out = np.zeros((0, 2)), np.zeros((0, 2))
+        self._started_output = False
         self._push()
         if running:
             self.start()
