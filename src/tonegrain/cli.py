@@ -245,6 +245,10 @@ def _print_report(r: dict) -> None:
     for k, v in r["results"].items():
         print(f"{k:<14}{v['lsd_db']:>9.2f}{v['ltas_error_db']:>9.2f}{v['aligned_snr_db']:>9.2f}"
               f"{v['transient_corr']:>9.3f}")
+    be = r["results"]["model"].get("band_errors")
+    if be:
+        print("model's largest band errors vs mic (+ = too loud): "
+              + ", ".join(f"{b['hz']:.0f} Hz {b['error_db']:+.1f} dB" for b in be))
     fl = r["filter"]
     print(f"filter: {fl['taps']} taps, {fl['phase']}-phase, latency {fl['latency_ms']:.2f} ms, "
           f"peak gain {fl['peak_gain_db']:.1f} dB @ {fl['peak_gain_hz']:.0f} Hz, noise gain {fl['noise_gain_db']:.1f} dB")

@@ -132,6 +132,35 @@ def long_term_spectral_error(est: np.ndarray, ref: np.ndarray, sample_rate: int,
     return float(np.sqrt(np.mean((le - lr) ** 2)))
 
 
+def band_centres(sample_rate: int, nfft: int = 8192) -> np.ndarray:
+    """Centre frequencies of the 1/6-octave scoring bands (same grid as banded_stft_db)."""
+    fmax = min(BAND_FMAX, 0.45 * sample_rate)
+    n_bands = int(np.floor(np.log2(fmax / BAND_FMIN) * BANDS_PER_OCTAVE))
+    return BAND_FMIN * 2.0 ** ((np.arange(n_bands) + 0.5) / BANDS_PER_OCTAVE)
+
+
+def band_errors(est: np.ndarray, ref: np.ndarray, sample_rate: int, band_range_db: float = BAND_RANGE_DB,
+                gate: np.ndarray | None = None, threshold_db: float = 2.0, limit: int = 5) -> list[dict]:
+    """Largest long-term level errors (est minus ref) in content bands, worst first.
+
+    A single band that is a few dB off barely moves LSD, but is clearly audible
+    as a resonance or a hole, so these are reported separately."""
+    n = min(len(est), len(ref))
+    e = banded_stft_db(est[:n], sample_rate)
+    r = banded_stft_db(ref[:n], sample_rate)
+    if gate is not None:
+        keep = playing_frames(gate[:n], sample_rate, r.shape[1])
+        e, r = e[:, keep], r[:, keep]
+    bands = content_bands(r, band_range_db)
+    le = 10 * np.log10(np.mean(10 ** (e / 10), axis=1) + 1e-30)
+    lr = 10 * np.log10(np.mean(10 ** (r / 10), axis=1) + 1e-30)
+    diff = le - lr
+    diff = diff - np.median(diff[bands])
+    centres = band_centres(sample_rate)[: len(diff)]
+    idx = [i for i in np.argsort(-np.abs(diff)) if bands[i] and abs(diff[i]) >= threshold_db][:limit]
+    return [{"hz": round(float(centres[i]), 1), "error_db": round(float(diff[i]), 2)} for i in idx]
+
+
 def aligned_snr_db(est: np.ndarray, ref: np.ndarray, sample_rate: int) -> float:
     """Waveform match after bulk-delay/polarity alignment and least-squares gain (higher is better)."""
     n = min(len(est), len(ref))
@@ -176,4 +205,5 @@ def compare(candidate: np.ndarray, mic: np.ndarray, sample_rate: int,
         "aligned_snr_db": round(aligned_snr_db(c, mic, sample_rate), 3),
         "transient_corr": round(transient_correlation(c, mic, sample_rate), 4),
         "level_match_db": round(trim, 3),
+        "band_errors": band_errors(c, mic, sample_rate, band_range_db, gate),
     }

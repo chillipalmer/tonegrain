@@ -134,3 +134,14 @@ def test_low_coherence_fallback_keeps_a_narrow_body_peak_in_place():
     i196 = int(np.argmin(np.abs(f - 196)))
     assert r.magnitude_db[i160] - true_db[i160] < 1.5
     assert r.magnitude_db[i196] - true_db[i196] > -4.0
+
+
+def test_band_errors_flag_a_single_band_resonance():
+    from scipy import signal as sg
+    from tonegrain.metrics import band_errors
+    rng = np.random.default_rng(0)
+    ref = rng.standard_normal(48000 * 4)
+    b, a = sg.iirpeak(160.0, 4.0, fs=48000)
+    est = ref + 1.5 * sg.lfilter(b, a, ref)  # a few dB too loud around 160 Hz only
+    errs = band_errors(est, ref, 48000, band_range_db=60.0)
+    assert errs and 130 < errs[0]["hz"] < 200 and errs[0]["error_db"] > 2.0
