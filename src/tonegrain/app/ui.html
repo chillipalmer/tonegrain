@@ -476,15 +476,15 @@ const rec = {
   showScript(s) {
     $("sTitle").textContent = s.title;
     $("sDetail").textContent = s.detail;
-    $("sCount").textContent = Math.ceil(s.step_left);
-    const soon = s.next && s.step_left <= 3;
+    $("sCount").textContent = s.extended ? "…" : Math.ceil(s.step_left);
+    const soon = s.next && s.step_left <= 3 && !s.extended;
     $("sNext").textContent = s.next ? (soon ? `Get ready: ${s.next}` : "Next: " + s.next) : "";
     $("sNext").style.color = soon ? "var(--accent)" : "";
     $("sNext").style.fontWeight = soon ? "700" : "";
     $("sNext").style.fontSize = soon ? "16px" : "";
     $("sProg").style.width = (100 * s.elapsed / s.total) + "%";
     const left = Math.max(0, Math.ceil(s.total - s.elapsed));
-    $("recClock").textContent = `Recording · ${left} s left`;
+    $("recClock").textContent = s.extended ? "Recording · keep going" : `Recording · about ${left} s left`;
   },
 
   onTakeDone(d) {

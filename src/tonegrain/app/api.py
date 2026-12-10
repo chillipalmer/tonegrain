@@ -284,7 +284,17 @@ class AppApi:
         notes = [n for key, label in (("pickup", "Pickup"), ("mic", "Mic"))
                  if levels[key]["noise_rms_db"] is not None and levels[key]["peak_db"] is not None
                  for n in [capture.noise_check(levels[key]["noise_rms_db"], levels[key]["peak_db"], label)] if n]
-        self._take_info = {"raw": [str(p_path), str(m_path)], "levels": levels, "notes": notes}
+        self._take_info = {"raw": [str(p_path), str(m_path)], "levels": levels, "notes": notes,
+                           "steps": run.step_report}
+        try:
+            import json as _json
+
+            (raw_dir / "take.json").write_text(_json.dumps({
+                "instrument": opts.instrument, "microphone": opts.microphone, "rate": rate,
+                "inputs": self._settings.get("inputs"), "overflows": overflows,
+                "levels": levels, "steps": run.step_report}, indent=2) + "\n")
+        except OSError:
+            pass
         self._notify("take_done", {**self._take_info, "problems": problems})
         if problems:
             self._busy = False

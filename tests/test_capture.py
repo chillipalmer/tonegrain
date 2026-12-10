@@ -154,3 +154,54 @@ def test_take_name_uses_instrument_and_microphone(tmp_path, monkeypatch):
     api.close_inputs()
     assert r["name"].startswith("Cavaquinho - SDC 20 cm - ")
     assert api.options_from({"instrument": " Steel "}).instrument == "Steel"
+
+
+class _ScriptedRecorder:
+    """Feeds ScriptRun block levels from a function of (fake) time."""
+
+    def __init__(self, level_at, clock):
+        self.session = capture.Session(0, 0, 1)
+        self.level_at, self.clock = level_at, clock
+        self.blocks, self._last = [], 0.0
+
+    def start_take(self):
+        self.blocks = []
+
+    def block_levels(self, start=0):
+        now = self.clock()
+        while self._last + 0.02 <= now:  # 20 ms blocks
+            self._last += 0.02
+            self.blocks.append((960, self.level_at(self._last)))
+        return self.blocks[start:]
+
+    def stop_take(self):
+        return np.zeros(1), np.zeros(1), 0
+
+
+def _run_fake(level_at):
+    t = [0.0]
+    clock = lambda: t[0]
+    sleep = lambda dt: t.__setitem__(0, t[0] + dt)
+    steps = [capture.Step(2, "quiet", "", silent=True), capture.Step(10, "soft chords", ""),
+             capture.Step(5, "loud", "")]
+    rec = _ScriptedRecorder(level_at, clock)
+    run = capture.ScriptRun(rec, steps, clock=clock, sleep=sleep, rate=48000)
+    run.recorder.start_take()
+    run._t0 = run._step_t0 = 0.0
+    run._run()
+    return run.step_report
+
+
+def test_steps_hold_until_enough_playing():
+    noise, playing = 1e-4, 1e-2
+    # plays throughout: no step is extended
+    rep = _run_fake(lambda t: noise if t < 2 else playing)
+    assert [r["extended"] for r in rep] == [False, False, False]
+    assert rep[1]["seconds"] == pytest.approx(10, abs=0.1)
+    # waits 6 s before starting the soft chords: that step holds until 7 s of playing (max 16 s)
+    rep = _run_fake(lambda t: noise if t < 2 or 2 <= t < 8 else playing)
+    assert rep[1]["extended"] and rep[1]["seconds"] == pytest.approx(13, abs=0.2)
+    assert rep[1]["active_seconds"] >= 7
+    # never plays: moves on at the cap (60 % longer)
+    rep = _run_fake(lambda t: noise)
+    assert rep[1]["seconds"] == pytest.approx(16, abs=0.2) and rep[2]["seconds"] == pytest.approx(8, abs=0.2)
