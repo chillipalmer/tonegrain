@@ -36,6 +36,8 @@ from .voicing import Voicing
 
 PEDAL_RATE = STANDARD_RATE  # 48 kHz
 PEDAL_TAPS = 9600  # 200 ms at 48 kHz
+SHORTER_MS = (100, 40)  # shorter IR-length settings some loaders offer for lower latency
+GUARD_S = 0.25  # training audio this close to a held-out slice is dropped, so no analysis frame straddles both
 
 _PICKUP_WORDS = {"di", "pickup", "pu", "piezo", "pickups", "line", "ug", "undersaddle"}
 _MIC_WORDS = {"mic", "microphone", "mics", "room", "condenser", "omni", "cardioid"}
@@ -158,6 +160,7 @@ class PedalIrOptions:
     check_holdout: bool = True  # score on a quarter held out in slices before training on everything
     holdout_fraction: float = 0.25
     min_holdout_s: float = 15.0
+    check_take: tuple[str, str] | None = None  # (pickup, mic) of another take: score the written WAVs on it
 
     def voicing(self) -> Voicing:
         return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz)
@@ -177,6 +180,7 @@ class PedalIrResult:
     peak_fit_hz: dict = field(default_factory=dict)  # variant -> all-pass frequency, where one was used
     truncation: dict = field(default_factory=dict)
     check: dict | None = None
+    cross_check: dict | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -198,7 +202,59 @@ def _interleave(n: int, sr: int, fraction: float, block_s: float = 2.0) -> np.nd
     return (pos >= start) & (pos < start + block)
 
 
+def _dilate(mask: np.ndarray, width: int) -> np.ndarray:
+    """``mask`` grown by ``width`` samples on each side."""
+    if width <= 0:
+        return mask.copy()
+    n = len(mask)
+    c = np.concatenate([[0], np.cumsum(mask, dtype=np.int64)])
+    i = np.arange(n)
+    return (c[np.minimum(n, i + width + 1)] - c[np.maximum(0, i - width)]) > 0
+
+
+def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool) -> np.ndarray:
+    """``h`` exactly as ``make_pedal_irs`` writes it: peak fit, truncation, scaling and 24-bit rounding.
+
+    The shared studio/stage scale is replaced by this filter's own; the scale
+    does not change a level-matched score, only where the 24-bit rounding falls.
+    """
+    import tempfile
+
+    import soundfile as sf
+
+    ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
+    if keep_level:
+        h, _ = fit_peak(h, sample_rate, ceiling)
+    h, _ = truncate_ir(h, taps, sample_rate)
+    h = h * min(1.0, ceiling / float(np.max(np.abs(h))))
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "ir.wav"
+        write_wav(path, h, sample_rate, "PCM_24", protect_peak=False, dither=False)
+        return sf.read(str(path), dtype="float64")[0]
+
+
+def _length_scores(ir: np.ndarray, x: np.ndarray, mic: np.ndarray, sel: np.ndarray, sr: int,
+                   full_taps: int) -> list[dict]:
+    """Score the written IR as a loader plays it at shorter length settings (its first N ms, cut off)."""
+    out = []
+    for ms in SHORTER_MS:
+        taps = int(round(ms * sr / 1000))
+        if taps >= full_taps:
+            continue
+        y = convolve(x, ir[:taps])[: len(x)]
+        out.append({"ms": ms, "taps": taps,
+                    "lsd_db": round(float(compare(y[sel], mic[sel], sr, gate=x[sel])["lsd_db"]), 2)})
+    return out
+
+
 def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None]) -> dict | None:
+    """Score the IR on held-out slices of the take, as the exported WAV.
+
+    Every learned parameter, alignment included, comes from the training part
+    only; training audio within ``GUARD_S`` of a held-out slice is dropped.
+    The score is for a model trained on about 70% of the take; the IRs that
+    are written are then trained on all of it.
+    """
     from .align import apply_alignment, estimate_alignment
     from .audio import Signal
 
@@ -210,27 +266,61 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None])
     sr = take.pickup.sample_rate
     n = min(len(take.pickup.data), len(take.mic.data))
     x = take.pickup.data[:n]
-    al = estimate_alignment(x, take.mic.data[:n], sr)
-    mic = apply_alignment(take.mic.data[:n], al)[:n]
     held = _interleave(n, sr, opts.holdout_fraction)
+    trn = ~_dilate(held, int(GUARD_S * sr))
+    al = estimate_alignment(x[trn], take.mic.data[:n][trn], sr)
+    mic = apply_alignment(take.mic.data[:n], al)[:n]
 
     def sig(d: np.ndarray, like: Signal) -> Signal:
         return Signal(np.ascontiguousarray(d), sr, like.source, like.channel, like.sha256)
 
-    tr = Take(sig(x[~held], take.pickup), sig(mic[~held], take.mic))
-    log(f"quality check: training on {np.count_nonzero(~held) / sr:.0f} s and scoring on "
-        f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take, at pedal length")
+    tr = Take(sig(x[trn], take.pickup), sig(mic[trn], take.mic))
+    log(f"quality check: training on {np.count_nonzero(trn) / sr:.0f} s and scoring the exported IR on "
+        f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take")
     prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
     h, b, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-    h, _ = truncate_ir(h, opts.taps, sr)
+    ir = _as_written(h, opts.taps, sr, opts.keep_level)
     # filter the whole take, then cut out the held-out slices, so no filter tail crosses a slice edge
     xs, ms = x[held], mic[held]
     out = {"raw_pickup": compare(xs, ms, sr, gate=xs)["lsd_db"],
-           "pedal_ir": compare(convolve(x, h)[:n][held], ms, sr, gate=xs)["lsd_db"]}
+           "pedal_ir": compare(convolve(x, ir)[:n][held], ms, sr, gate=xs)["lsd_db"]}
     if b is not None:
         out["fitted_eq"] = compare(convolve(x, b)[:n][held], ms, sr, gate=xs)["lsd_db"]
     out = {k: round(float(v), 2) for k, v in out.items()}
+    out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
+    out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
+    return out
+
+
+def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str | Path,
+                  baseline: np.ndarray | None = None) -> dict:
+    """Score written IR files on a different take that none of them was trained on.
+
+    ``irs`` maps a variant ("studio", "stage") to its WAV. ``baseline`` is the
+    fitted EQ trained alongside them, scored for comparison when given.
+    """
+    import soundfile as sf
+
+    from .align import apply_alignment, estimate_alignment
+
+    take = load_take(str(pickup_path), str(mic_path))
+    sr = take.pickup.sample_rate
+    n = min(len(take.pickup.data), len(take.mic.data))
+    x = take.pickup.data[:n]
+    mic = apply_alignment(take.mic.data[:n], estimate_alignment(x, take.mic.data[:n], sr))[:n]
+    out: dict = {"take": take_label(pickup_path), "seconds": round(n / sr, 1),
+                 "raw_pickup": round(float(compare(x, mic, sr, gate=x)["lsd_db"]), 2)}
+    if baseline is not None:
+        out["fitted_eq"] = round(float(compare(convolve(x, baseline)[:n], mic, sr, gate=x)["lsd_db"]), 2)
+    everything = np.ones(n, dtype=bool)
+    for variant, path in irs.items():
+        ir, rate = sf.read(str(path), dtype="float64")
+        if rate != sr:
+            raise ValueError(f"the other take is {sr} Hz but the IRs are {rate} Hz")
+        out[variant] = round(float(compare(convolve(x, ir)[:n], mic, sr, gate=x)["lsd_db"]), 2)
+        if variant == "studio":
+            out["shorter"] = _length_scores(ir, x, mic, everything, sr, len(ir))
     return out
 
 
@@ -257,7 +347,8 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
             c = result.check
             log("quality check (lower is closer to the mic): raw pickup "
                 f"{c['raw_pickup']:.2f} dB, fitted EQ {c.get('fitted_eq', float('nan')):.2f} dB, "
-                f"pedal IR {c['pedal_ir']:.2f} dB")
+                f"pedal IR {c['pedal_ir']:.2f} dB"
+                + "".join(f"; first {s['ms']} ms only {s['lsd_db']:.2f} dB" for s in c["shorter"]))
 
     log("training on the whole take")
     variants = ("studio", "stage") if opts.stage else ("studio",)
@@ -301,13 +392,29 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         log(f"wrote {path.name}: {opts.taps} samples ({1000 * opts.taps / opts.rate:.0f} ms), "
             f"{opts.rate} Hz, 24-bit; error vs full filter {t['rms_db']:.2f} dB RMS")
 
+    if opts.check_take:
+        other_p, other_m = opts.check_take
+        log(f"checking the IRs on another take, {take_label(other_p)}, which they were not trained on")
+        try:
+            studio = next(p for p in profiles if p.variant == "studio")
+            base = profile_at_rate(studio, opts.rate, allow_resample=True, voicing=voicing)[1]
+            wavs = {v: out_dir / f"{name} - {v}.wav" for v in irs}
+            result.cross_check = check_on_take(wavs, other_p, other_m, base)
+            c = result.cross_check
+            log(f"on take {c['take']}: raw pickup {c['raw_pickup']:.2f} dB"
+                + (f", fitted EQ {c['fitted_eq']:.2f} dB" if "fitted_eq" in c else "")
+                + "".join(f", {v} IR {c[v]:.2f} dB" for v in irs))
+        except Exception as e:  # a bad other take must not lose the IRs just written
+            result.warnings.append(f"couldn't check the IRs on the other take: {e}")
+
     notes = out_dir / f"{name} - notes.txt"
     notes.write_text(_notes_text(name, pickup_path, mic_path, opts, result, voicing))
     (out_dir / f"{name} - settings.json").write_text(json.dumps({
         "tonegrain_version": __version__, "pickup": Path(pickup_path).name, "mic": Path(mic_path).name,
         "options": {k: v for k, v in asdict(opts).items() if v is not None},
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
-        "quality_check_lsd_db": result.check, "warnings": result.warnings,
+        "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
+        "warnings": result.warnings,
     }, indent=2) + "\n")
     result.files.append(notes)
     return result
@@ -346,7 +453,21 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
                   f"{c['heldout_seconds']:.0f} s held out in short slices through the take; lower is closer)",
                   f"  raw pickup  {c['raw_pickup']:.2f} dB",
                   *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
-                  f"  pedal IR    {c['pedal_ir']:.2f} dB", ""]
+                  f"  pedal IR    {c['pedal_ir']:.2f} dB",
+                  "  (a model trained on the rest of the take, scored as the exported 24-bit WAV)", ""]
+    shorter = (r.cross_check or {}).get("shorter") or (r.check or {}).get("shorter")
+    if shorter:
+        lines += ["Shorter IR-length settings",
+                  "  If the loader plays only the start of the IR (a shorter length setting, for lower",
+                  "  latency), the studio IR scores:",
+                  *[f"  first {s['ms']:>3} ms  {s['lsd_db']:.2f} dB" for s in shorter], ""]
+    if r.cross_check:
+        c = r.cross_check
+        lines += [f"Check on another take ({c['take']}, {c['seconds']:.0f} s, not used for training; "
+                  "the fairest score)",
+                  f"  raw pickup  {c['raw_pickup']:.2f} dB",
+                  *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
+                  *[f"  {v:<10}  {c[v]:.2f} dB" for v in ("studio", "stage") if v in c], ""]
     if voicing.active:
         lines += ["Voicing: " + ", ".join(f"{k} {v:g}" for k, v in voicing.to_dict().items()), ""]
     if opts.low_cut_hz:

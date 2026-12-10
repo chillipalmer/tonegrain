@@ -429,7 +429,44 @@ class AppApi:
         t.start()
         return {"started": True}
 
+    def earlier_take(self, instrument: str, microphone: str, exclude: list[Path]) -> tuple[str, str] | None:
+        """The newest other recorded take of the same instrument and mic, as (pickup, mic) paths.
+
+        Takes are matched on the instrument and microphone typed for them; with
+        no instrument typed there is nothing to match on.
+        """
+        import json as _json
+
+        key = (instrument.strip().casefold(), microphone.strip().casefold())
+        if not key[0]:
+            return None
+        skip = {Path(p).resolve().parent for p in exclude}
+        best = None
+        for info in self.output_dir().glob("*/recording/take.json"):
+            rec = info.parent
+            if rec.resolve() in skip:
+                continue
+            try:
+                d = _json.loads(info.read_text())
+            except (OSError, ValueError):
+                continue
+            if (str(d.get("instrument") or "").strip().casefold(),
+                    str(d.get("microphone") or "").strip().casefold()) != key:
+                continue
+            di, mic = sorted(rec.glob("* - DI.wav")), sorted(rec.glob("* - Mic.wav"))
+            if len(di) != 1 or len(mic) != 1:
+                continue
+            t = info.stat().st_mtime
+            if best is None or t > best[0]:
+                best = (t, str(di[0]), str(mic[0]))
+        return (best[1], best[2]) if best else None
+
     def _run(self, pickup: Path, mic: Path, opts: PedalIrOptions) -> None:
+        if opts.check_holdout and opts.check_take is None:
+            try:
+                opts.check_take = self.earlier_take(opts.instrument, opts.microphone, [pickup, mic])
+            except OSError:
+                pass
         try:
             r = make_pedal_irs(pickup, mic, self.output_dir(), opts, log=lambda m: self._notify("log", m))
         except Exception as e:
@@ -443,6 +480,8 @@ class AppApi:
             "files": [str(f) for f in r.files],
             "makeup_gain_db": r.makeup_gain_db,
             "check": r.check,
+            "cross_check": r.cross_check,
+            "peak_fit_hz": r.peak_fit_hz,
             "truncation": r.truncation,
             "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),
             "recording": (self._take_info or {}).get("raw"),

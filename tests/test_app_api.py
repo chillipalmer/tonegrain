@@ -68,3 +68,29 @@ def test_single_files_and_bad_input(tmp_path):
 def test_keep_level_option_maps_through():
     assert AppApi.options_from({}).keep_level is True
     assert AppApi.options_from({"keep_level": False}).keep_level is False
+
+
+def test_earlier_take_matches_instrument_and_mic(tmp_path):
+    import json
+    import os
+
+    api = AppApi(None, FakeDialogs([], str(tmp_path / "irs")), tmp_path / "settings.json")
+    api.browse_output()
+
+    def take(name, instrument, microphone, mtime):
+        rec = tmp_path / "irs" / name / "recording"
+        rec.mkdir(parents=True)
+        for role in ("DI", "Mic"):
+            (rec / f"{name} - {role}.wav").write_bytes(b"")
+        (rec / "take.json").write_text(json.dumps({"instrument": instrument, "microphone": microphone}))
+        os.utime(rec / "take.json", (mtime, mtime))
+        return rec
+
+    take("a", "Cavaco", "Omni", 100)
+    newer = take("b", "cavaco ", "omni", 200)
+    take("c", "Cavaco", "Cardioid", 300)
+    current = take("d", "Cavaco", "Omni", 400)
+    p, m = api.earlier_take("Cavaco", "Omni", [current / "d - DI.wav", current / "d - Mic.wav"])
+    assert p == str(newer / "b - DI.wav") and m == str(newer / "b - Mic.wav")
+    assert api.earlier_take("", "Omni", []) is None
+    assert api.earlier_take("Steel", "Omni", []) is None
