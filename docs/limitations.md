@@ -17,7 +17,7 @@ Expect "closer to the mic than a well-tuned EQ, on held-out playing", not "indis
 - The pickup and mic are recorded simultaneously on one clock. Clock drift between devices is not detected or corrected.
 - Bulk delay is constant through a take.
 - Training material covers the frequency range and techniques that will be played.
-- The 48 kHz rate, 4096-tap length, +15 dB boost limit, 80 to 250 Hz stage band, +3 dB stage cap and 0.5 dB pass margin are **initial engineering hypotheses** to validate on real captures, not fixed requirements.
+- The 48 kHz rate, 16384-tap default length (it can be truncated for hardware with a short IR limit), +15 dB boost limit, 80 to 250 Hz stage band, +3 dB stage cap and 0.5 dB pass margin are **initial engineering hypotheses** to validate on real captures, not fixed requirements.
 - The < 3 ms end-to-end latency goal is for future hardware. Here, only the filter's algorithmic latency is reported. Converter and buffering latency must be measured on the target device.
 
 ## Synthetic vs real

@@ -140,7 +140,11 @@ def test_mic_only_noise_while_not_playing_is_ignored(guitar_pairs):
     diff = frequency_response_db(noisy.h, grid, SR) - frequency_response_db(clean.h, grid, SR)
     # segment framing shifts with the pre-roll, so allow normal estimation scatter, but no LF boost
     assert np.median(np.abs(diff)) < 0.5
-    assert np.max(diff[grid < 100]) < 2.0  # ungated code: +3.3 dB
+    lf = grid < 100
+    # ungated training (activity_range_db=None): LF mean +1.07 dB, max +4.1 dB; gated: +0.31 / +2.7
+    # (the long default filter resolves fine ripple, so the max alone is a noisy criterion)
+    assert np.mean(diff[lf]) < 0.6
+    assert np.max(diff[lf]) < 3.5
 
     a = evaluate(clean, as_take(heldout, "h"))["results"]["model"]["lsd_db"]
     b = evaluate(clean, as_take(with_preroll(heldout), "h"))["results"]["model"]["lsd_db"]

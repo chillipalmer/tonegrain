@@ -16,11 +16,11 @@ A profile is one UTF-8 JSON document. It is self-contained, human-inspectable an
   "sample_rate": 48000,
   "filter": {
     "phase": "minimum",                  // "minimum" | "linear" | "measured"
-    "taps": 4096,
+    "taps": 16384,
     "latency_samples": 0.0,              // algorithmic latency
     "latency_ms": 0.0,
     "encoding": "base64-float64-le",     // lossless
-    "length": 4096,
+    "length": 16384,
     "sha256": "...",                     // of the raw little-endian float64 bytes
     "data": "..."
   },

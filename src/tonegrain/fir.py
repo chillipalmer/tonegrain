@@ -6,12 +6,12 @@ minimum   (default) Minimum-phase FIR via the real cepstrum. Energy is packed at
           the start, so algorithmic latency is effectively zero. The right
           choice for live use and the < 3 ms latency goal.
 linear    Symmetric, linear-phase FIR. Pure delay of (taps - 1) / 2 samples
-          (about 42 ms at 4096 taps, 48 kHz): studio / offline only.
+          (about 171 ms at the default 16384 taps, 48 kHz): studio / offline only.
 measured  Keeps the smoothed measured phase after bulk-delay removal, with a
           configurable pre-delay to hold any pre-ringing. Latency equals the
           pre-delay. Experimental: for research comparisons.
 
-Filter length is not latency: a 4096-tap minimum-phase FIR has ~0 samples of
+Filter length is not latency: a 16384-tap minimum-phase FIR has ~0 samples of
 algorithmic delay; what it costs is compute and memory.
 """
 
@@ -29,7 +29,7 @@ PHASE_MODES = ("minimum", "linear", "measured")
 
 @dataclass
 class FirSettings:
-    taps: int = 4096
+    taps: int = 16384  # 341 ms; long enough for steel-string body modes (see docs/algorithm.md)
     phase: str = "minimum"
     pre_delay: int = 64  # samples, 'measured' mode only
     fade_fraction: float = 0.25  # half-Hann fade-out over the last part of the filter
@@ -138,7 +138,7 @@ def energy_centroid_samples(h: np.ndarray) -> float:
 
 
 def length_sweep(resp: DesignResponse, settings: FirSettings,
-                 lengths: tuple[int, ...] = (128, 256, 512, 1024, 2048, 4096)) -> list[dict]:
+                 lengths: tuple[int, ...] = (128, 256, 512, 1024, 2048, 4096, 8192, 16384)) -> list[dict]:
     """Quantify truncation error and effective delay at several filter lengths."""
     out = []
     for n in lengths:
