@@ -191,6 +191,21 @@
   .pedal { max-width: 640px; margin: 14px auto 0; padding: 9px 14px; border-left: 3px solid var(--accent); background: var(--card);
            font-size: 12px; border-radius: 0 8px 8px 0; }
   .resnotes { max-width: 640px; margin: 10px auto 0; font-size: 12px; }
+  .listen { max-width: 720px; margin: 16px auto 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 12px 14px; }
+  .listen h4 { margin: 0; font: 700 15px Georgia, serif; }
+  .listen .lhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .listen .lhead .sp { flex: 1; }
+  .listen select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 6px; padding: 2px 6px; }
+  .listen .lnote { font-size: 11.5px; color: var(--muted); margin: 4px 0 8px; }
+  .listen .srcs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .listen .srcs button { flex: 1; min-width: 92px; border-radius: 10px; padding: 7px 8px; font-weight: 650; }
+  .listen .srcs button .k { display: block; font-size: 10px; color: var(--muted); font-weight: 600; }
+  .listen .srcs button.on { background: var(--accent); border-color: var(--accent); color: var(--go-text); }
+  .listen .srcs button.on .k { color: var(--go-text); opacity: .8; }
+  .listen .ctl { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+  .listen .pick { margin-top: 8px; font-size: 12px; }
+  .listen .pick label { margin-right: 10px; }
+  .listen .reveal { margin-top: 8px; font-size: 12px; }
   .resnotes p { margin: 4px 0; }
   .foot { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
   .foot button:not(.primary) { border-radius: 20px; padding: 8px 18px; font-weight: 650; }
@@ -494,6 +509,7 @@ function showResult(r) {
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
     <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body boom feeds back.</div>
+    <div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div>
     <div class="resnotes">${notes}</div>
     <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
   const box = $("result");
@@ -502,13 +518,133 @@ function showResult(r) {
   (inRecord ? $("recResultSlot") : $("resultHome")).appendChild(box);
   box.classList.remove("hidden");
   drawDoneRing(cov);
+  Listen.open(r.out_dir);
   $("reveal").onclick = () => window.pywebview.api.reveal(irs[0] || r.out_dir);
   box.querySelectorAll(".card button").forEach(b => b.onclick = () => window.pywebview.api.reveal(irs[Number(b.dataset.i)]));
   if (inRecord) {
-    $("again").onclick = () => rec.reset("");
+    $("again").onclick = () => { Listen.stop(); rec.reset(""); };
     rec.showDone();
   }
 }
+
+// ---------------------------------------------------------------- listening comparison
+// Every source is decoded and started together on looping buffers; switching only moves
+// gains (10 ms ramps), so the loop never restarts and switches are click-free.
+const Listen = {
+  ctx: null, nodes: {}, order: [], labels: {}, cur: null, playing: false, dir: null, info: null, blind: false,
+  map: {}, section: 0, loadId: 0,
+  async open(dir) {
+    this.stop(); this.dir = dir; this.blind = false; this.bufs = null;
+    const box = $("listen");
+    const info = await window.pywebview.api.audition_sections(dir);
+    if (!info.ok) { box.innerHTML = `<div class="lhead"><h4>Listen and compare</h4></div><div class="lnote">${esc(info.error)}</div>`; return; }
+    this.info = info; this.section = 0;
+    await this.load();
+  },
+  async load() {
+    const id = ++this.loadId, info = this.info, sec = info.sections[this.section];
+    this.stop();
+    this.frame(`<span class="hint">preparing ${esc(sec.title.toLowerCase())}…</span>`);
+    const r = await window.pywebview.api.audition_load(this.dir, info.pickup, info.mic, sec.start, sec.end);
+    if (id !== this.loadId) return;
+    if (!r.ok) { this.frame(`<span class="note">${esc(r.error)}</span>`); return; }
+    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: r.rate });
+    const bufs = {};
+    for (const k of r.order) {
+      const bin = Uint8Array.from(atob(r.clips[k]), c => c.charCodeAt(0));
+      bufs[k] = await this.ctx.decodeAudioData(bin.buffer);
+    }
+    if (id !== this.loadId) return;
+    this.bufs = bufs; this.order = r.order; this.labels = r.labels;
+    this.cur = this.cur && r.order.includes(this.cur) ? this.cur : r.order.includes("studio") ? "studio" : r.order[0];
+    this.shuffle();
+    this.draw();
+  },
+  shuffle() {
+    const hidden = this.order.filter(k => k !== "mic");
+    for (let i = hidden.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [hidden[i], hidden[j]] = [hidden[j], hidden[i]]; }
+    this.map = {}; hidden.forEach((k, i) => this.map[k] = "ABCDE"[i]);
+    this.picked = null;
+  },
+  shown() {  // button order: mic first in blind mode, then the letters; otherwise the natural order
+    if (!this.blind) return this.order;
+    return ["mic", ...this.order.filter(k => k !== "mic").sort((a, b) => this.map[a].localeCompare(this.map[b]))];
+  },
+  name(k) { return this.blind && k !== "mic" ? this.map[k] : k === "mic" && this.blind ? "Mic (reference)" : this.labels[k]; },
+  frame(body) {
+    const info = this.info, opts = info.sections.map((s, i) => `<option value="${i}"${i === this.section ? " selected" : ""}>${esc(s.title)} (${Math.round(s.end - s.start)} s)</option>`).join("");
+    $("listen").innerHTML = `<div class="lhead"><h4>Listen and compare</h4><span class="sp"></span>
+        <select id="lsec">${opts}</select>
+        <label><input type="checkbox" id="lblind"${this.blind ? " checked" : ""}> Blind test</label></div>
+      <div class="lnote">${info.fair ? `From your earlier take “${esc(info.take)}”, which these IRs never heard.` : `From this take, which the IRs were trained on. Record another take with the same instrument and mic for a fair comparison.`}
+        Everything is loudness-matched to the mic. Keys 1–${this.order.length || 5} switch, space plays and stops.</div>${body}`;
+    $("lsec").onchange = e => { this.section = Number(e.target.value); this.load(); };
+    $("lblind").onchange = e => { this.blind = e.target.checked; this.shuffle(); if (this.blind && this.cur !== "mic") this.cur = "mic"; this.draw(); };
+  },
+  draw() {
+    const keys = this.shown();
+    let body = `<div class="srcs">${keys.map((k, i) => `<button data-k="${k}" class="${k === this.cur ? "on" : ""}"><span class="k">${i + 1}</span>${esc(this.name(k))}</button>`).join("")}</div>
+      <div class="ctl"><button class="primary" id="lplay">${this.playing ? "Stop" : "Play loop"}</button></div>`;
+    if (this.blind) {
+      const letters = keys.filter(k => k !== "mic");
+      body += `<div class="pick">Which sounds closest to the mic? ${letters.map(k => `<label><input type="radio" name="lpick" value="${k}"${this.picked === k ? " checked" : ""}> ${this.map[k]}</label>`).join("")}
+        <button id="lreveal"${this.picked ? "" : " disabled"}>Reveal</button></div><div class="reveal" id="lrev"></div>`;
+    }
+    this.frame(body);
+    $("listen").querySelectorAll(".srcs button").forEach(b => b.onclick = () => this.select(b.dataset.k));
+    $("lplay").onclick = () => this.toggle();
+    if (this.blind) {
+      $("listen").querySelectorAll("input[name=lpick]").forEach(r => r.onchange = () => { this.picked = r.value; $("lreveal").disabled = false; });
+      $("lreveal").onclick = () => this.reveal();
+    }
+  },
+  async reveal() {
+    const sec = this.info.sections[this.section];
+    const key = Object.fromEntries(Object.entries(this.map).map(([k, l]) => [l, k]));
+    await window.pywebview.api.audition_save(this.dir, { take: this.info.take, fair: this.info.fair, section: sec.title,
+      closest: this.picked, closest_letter: this.map[this.picked], key });
+    $("lrev").innerHTML = `You picked <b>${this.map[this.picked]}</b>: ${esc(this.labels[this.picked])}. `
+      + Object.keys(this.map).sort((a, b) => this.map[a].localeCompare(this.map[b])).map(k => `${this.map[k]} = ${esc(this.labels[k])}`).join(" · ")
+      + `<br><span class="hint">Saved with the IRs.</span> <button id="lagain">Shuffle and go again</button>`;
+    $("lagain").onclick = () => { this.shuffle(); this.cur = "mic"; this.draw(); this.select("mic"); };
+  },
+  start() {
+    const t = this.ctx.currentTime + 0.05;
+    this.nodes = {};
+    for (const k of this.order) {
+      const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      src.buffer = this.bufs[k]; src.loop = true;
+      g.gain.value = k === this.cur ? 1 : 0;
+      src.connect(g).connect(this.ctx.destination);
+      src.start(t);
+      this.nodes[k] = { src, g };
+    }
+    this.playing = true;
+  },
+  stop() {
+    for (const n of Object.values(this.nodes)) { try { n.src.stop(); } catch (e) {} }
+    this.nodes = {}; this.playing = false;
+  },
+  async toggle() {
+    if (!this.bufs) return;
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+    if (this.playing) this.stop(); else this.start();
+    this.draw();
+  },
+  select(k) {
+    this.cur = k;
+    const t = this.ctx ? this.ctx.currentTime : 0;
+    for (const [n, node] of Object.entries(this.nodes)) node.g.gain.setTargetAtTime(n === k ? 1 : 0, t, 0.01);
+    $("listen").querySelectorAll(".srcs button").forEach(b => b.classList.toggle("on", b.dataset.k === k));
+  },
+};
+document.addEventListener("keydown", e => {
+  if (!$("listen") || !Listen.bufs || $("result").classList.contains("hidden")) return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) && document.activeElement.type !== "radio" && document.activeElement.type !== "checkbox") return;
+  if (e.key === " ") { e.preventDefault(); Listen.toggle(); return; }
+  const i = Number(e.key) - 1, keys = Listen.shown();
+  if (i >= 0 && i < keys.length) { e.preventDefault(); Listen.select(keys[i]); }
+});
 
 function drawDoneRing(cov) {
   const n = cov && cov.bands ? cov.bands.length : 22, cx = 145, cy = 145;

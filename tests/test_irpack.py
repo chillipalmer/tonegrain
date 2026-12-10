@@ -46,7 +46,7 @@ def pedal_run(tmp_path_factory):
     write_wav(d / "06 - DI.wav", other.pickup, other.sample_rate)
     write_wav(d / "06 - Mic.wav", other.mic, other.sample_rate)
     out = tmp_path_factory.mktemp("out")
-    opts = PedalIrOptions(check_take=(str(d / "06 - DI.wav"), str(d / "06 - Mic.wav")))
+    opts = PedalIrOptions(check_take=(d / "06 - DI.wav", d / "06 - Mic.wav"))  # Paths, as the CLI gives
     r = make_pedal_irs(d / "05 - DI.wav", d / "05 - Mic.wav", out, opts, log=lambda _m: None)
     return r
 

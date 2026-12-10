@@ -429,6 +429,40 @@ class AppApi:
         t.start()
         return {"started": True}
 
+    # ---------------------------------------------------------------- listening comparison
+
+    def audition_sections(self, out_dir: str) -> dict:
+        from .. import audition
+
+        try:
+            return {"ok": True, **audition.sections(out_dir)}
+        except (OSError, ValueError, StopIteration) as e:
+            return {"ok": False, "error": str(e) or "no IRs in that folder"}
+
+    def audition_load(self, out_dir: str, pickup: str, mic: str, start: float, end: float) -> dict:
+        """The section as each source: base64 24-bit WAVs, aligned and loudness-matched."""
+        import base64
+
+        from .. import audition
+
+        try:
+            clips = audition.render(out_dir, pickup, mic, float(start), float(end))
+        except (OSError, ValueError, StopIteration) as e:
+            return {"ok": False, "error": str(e)}
+        sr = audition.read_channel(pickup).sample_rate
+        return {"ok": True, "rate": sr, "order": [k for k in audition.SOURCES if k in clips],
+                "labels": {k: audition.LABELS[k] for k in clips},
+                "clips": {k: base64.b64encode(audition.wav_bytes(c, sr)).decode("ascii") for k, c in clips.items()}}
+
+    def audition_save(self, out_dir: str, entry: dict) -> dict:
+        from .. import audition
+
+        try:
+            path = audition.save_ratings(out_dir, {"time": time.strftime("%Y-%m-%d %H:%M:%S"), **(entry or {})})
+        except (OSError, ValueError, StopIteration) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True, "path": str(path)}
+
     def earlier_take(self, instrument: str, microphone: str, exclude: list[Path]) -> tuple[str, str] | None:
         """The newest other recorded take of the same instrument and mic, as (pickup, mic) paths.
 

@@ -329,6 +329,8 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
                    log: Callable[[str], None] = print) -> PedalIrResult:
     """Train from one pickup + mic pair and write pedal-ready IRs into ``out_root/<name>/``."""
     opts = opts or PedalIrOptions()
+    if opts.check_take:
+        opts.check_take = (str(opts.check_take[0]), str(opts.check_take[1]))
     name = _safe_name(opts.name or take_label(pickup_path))
     out_dir = Path(out_root) / name
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -411,6 +413,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     notes.write_text(_notes_text(name, pickup_path, mic_path, opts, result, voicing))
     (out_dir / f"{name} - settings.json").write_text(json.dumps({
         "tonegrain_version": __version__, "pickup": Path(pickup_path).name, "mic": Path(mic_path).name,
+        "pickup_path": str(Path(pickup_path).resolve()), "mic_path": str(Path(mic_path).resolve()),
         "options": {k: v for k, v in asdict(opts).items() if v is not None},
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
