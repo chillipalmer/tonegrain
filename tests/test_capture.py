@@ -318,4 +318,5 @@ def test_ring_out_is_not_held_for_playing():
     run.recorder.start_take()
     run._t0 = run._step_t0 = 0.0
     run._run()
-    assert run.step_report[2]["seconds"] == pytest.approx(8, abs=0.1) and not run.step_report[2]["extended"]
+    ring = [r for r in run.step_report if r["kind"] == "ring"][0]
+    assert ring["seconds"] == pytest.approx(8, abs=0.1) and not ring["extended"]
