@@ -35,10 +35,13 @@ def _add_voicing_args(p: argparse.ArgumentParser) -> None:
     g.add_argument("--air", type=float, nargs="?", const=4.0, metavar="DB",
                    help="gentle high shelf for open top end; bare flag = 4 dB (max 12)")
     g.add_argument("--air-hz", type=float, metavar="HZ", help=f"air shelf corner (default {AIR_DEFAULT_HZ:g})")
+    g.add_argument("--strength", type=float, metavar="PCT",
+                   help="how much of the learned correction to use, in percent (default 100; 0 = flat, max 150)")
 
 
 def _voicing(args) -> Voicing:
-    return Voicing.from_args(args.quack_cut, args.quack_hz, args.air, args.air_hz)
+    return Voicing.from_args(args.quack_cut, args.quack_hz, args.air, args.air_hz,
+                             None if args.strength is None else args.strength / 100)
 
 
 def _add_take_args(p: argparse.ArgumentParser, required: bool) -> None:
@@ -92,6 +95,10 @@ def cmd_make_irs(args) -> int:
                           low_cut_hz=args.low_cut, quack_cut_db=args.quack_cut, quack_hz=args.quack_hz,
                           air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check,
                           keep_level=not args.scale_to_fit,
+                          strength=1.0 if args.strength is None else args.strength / 100,
+                          stage_notch=args.stage_notch is not None,
+                          stage_notch_hz=args.stage_notch or None, stage_notch_db=args.stage_notch_db,
+                          stage_notch_q=args.stage_notch_q, stage_low_cut_hz=args.stage_low_cut,
                           check_take=tuple(str(f) for f in pair_files(args.check_take)) if args.check_take else None)
     r = make_pedal_irs(pickup, mic, args.out_dir, opts)
     print(f"\nIRs are in {r.out_dir}/")
@@ -352,6 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-stage", action="store_true", help="skip the stage IR")
     p.add_argument("--low-cut", type=float, metavar="HZ", help="build a low-cut into both IRs")
     p.add_argument("--no-check", action="store_true", help="skip the held-out quality check (faster)")
+    p.add_argument("--stage-notch", type=float, nargs="?", const=0.0, metavar="HZ",
+                   help="notch the body resonance in the stage IR; bare flag = the strongest resonance found in the take")
+    p.add_argument("--stage-notch-db", type=float, default=6.0, metavar="DB", help="stage notch depth (default 6)")
+    p.add_argument("--stage-notch-q", type=float, default=6.0, metavar="Q", help="stage notch Q (default 6)")
+    p.add_argument("--stage-low-cut", type=float, metavar="HZ", help="a low-cut in the stage IR only")
     p.add_argument("--check-take", nargs=2, metavar=("PICKUP", "MIC"),
                    help="another take of the same instrument and mic: score the written IRs on it "
                         "(the fairest check, since they were not trained on it)")

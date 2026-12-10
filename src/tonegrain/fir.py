@@ -168,16 +168,25 @@ def resample_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
     return reshape_fir(h, sr_in, sr_out, phase, latency_samples)
 
 
+def correction_reference_db(freqs: np.ndarray, mag_db: np.ndarray) -> float:
+    """The filter's overall level: its power mean over 100 Hz-8 kHz, weighted 1/f like a playing spectrum."""
+    f = np.asarray(freqs, dtype=np.float64)
+    sel = (f >= 100.0) & (f <= 8000.0)
+    w = 1.0 / f[sel]
+    return float(10 * np.log10(np.sum(w * 10 ** (mag_db[sel] / 10)) / np.sum(w)))
+
+
 def reshape_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
-                latency_samples: float = 0.0, adjust_db=None) -> tuple[np.ndarray, float]:
+                latency_samples: float = 0.0, adjust_db=None, strength: float = 1.0) -> tuple[np.ndarray, float]:
     """Redesign a filter, optionally at a new rate and with a magnitude adjustment.
 
-    ``adjust_db`` is a callable mapping frequency in Hz to a gain change in dB
-    (zero-phase); it is added to the filter's magnitude before a fresh FIR of the
+    ``strength`` scales the filter's shape in dB about its overall level (0 is
+    flat at that level, 1 unchanged). ``adjust_db`` is a callable mapping
+    frequency in Hz to a gain change in dB (zero-phase); it is added to the filter's magnitude before a fresh FIR of the
     same duration and phase mode is designed. With no rate change and no
     adjustment the taps are returned unchanged.
     """
-    if sr_in == sr_out and adjust_db is None:
+    if sr_in == sr_out and adjust_db is None and strength == 1.0:
         return h.copy(), float(latency_samples)
     ratio = sr_out / sr_in
     taps = int(round(len(h) * ratio))
@@ -186,6 +195,9 @@ def reshape_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
     f_eval = np.minimum(f_new, 0.999 * sr_in / 2)
     _, resp = signal.freqz(h, worN=f_eval, fs=sr_in)
     mag_db = 20 * np.log10(np.abs(resp) + 1e-12)
+    if strength != 1.0:  # scale the correction's shape in dB about its overall level
+        ref = correction_reference_db(f_new, mag_db)
+        mag_db = ref + strength * (mag_db - ref)
     if adjust_db is not None:
         mag_db = mag_db + np.asarray(adjust_db(f_new), dtype=np.float64)
     ph = np.unwrap(np.angle(resp * np.exp(2j * np.pi * f_eval * latency_samples / sr_in)))
