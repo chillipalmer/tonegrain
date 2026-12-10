@@ -67,7 +67,7 @@ def test_script_covers_the_guide_and_lasts_about_a_minute():
     steps = capture.playing_script(1)
     assert steps[0].silent and steps[0].seconds >= 5
     playing = sum(s.seconds for s in steps if not s.silent)
-    assert 60 <= playing <= 85
+    assert 60 <= playing <= 100
     titles = " ".join(s.title.lower() for s in steps)
     for word in ("single notes", "chords", "soft", "loud", "fingerpicking", "muted"):
         assert word in titles

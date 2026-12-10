@@ -107,7 +107,9 @@ def train(takes: list[Take], settings: TrainSettings, name: str, metadata: dict 
             warnings.append(f"take {i + 1}: weak alignment peak ({al.peak_strength:.3f}); "
                             "check that the files are a simultaneous pair")
         if al.polarity < 0:
-            warnings.append(f"take {i + 1}: microphone polarity is inverted relative to the pickup (corrected)")
+            warnings.append(f"take {i + 1}: the best alignment of the mic came out inverted (corrected). On a resonant "
+                            "instrument this is often a neighbouring correlation peak rather than a real polarity "
+                            "flip; it doesn't change the IR, which only uses the magnitude")
         weak = excitation_coverage(t.pickup.data, sr)
         if weak:
             warnings.append(f"take {i + 1}: weak pickup excitation near {', '.join(f'{f:.0f}' for f in weak)} Hz")
