@@ -95,7 +95,10 @@ def test_recorder_is_sample_locked_and_lossless(tmp_path):
 
 def test_level_check_through_the_app(tmp_path):
     api = AppApi(settings_file=tmp_path / "s.json")
-    api._backend = FakeBackend(gain=(1.0, 10 ** (12 / 20)))  # mic 12 dB too hot (peaks at +3 dBFS -> clips)
+    be = FakeBackend(gain=(1.0, 10 ** (12 / 20)))  # mic 12 dB too hot (peaks at +3 dBFS -> clips)
+    tone = np.sin(2 * np.pi * 440 * np.arange(48000) / 48000) * 10 ** (-9 / 20)
+    be.source = np.stack([tone, tone], axis=1).astype(np.float32)  # steady level: deterministic check
+    api._backend = be
     devs = api.list_inputs()["devices"]
     assert [d["usable"] for d in devs] == [False, True]
     assert api.open_inputs(1, 1, 4)["ok"]
