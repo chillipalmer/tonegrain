@@ -68,8 +68,9 @@ def playing_script(minutes: float = 1.0) -> list[Step]:
         Step(10 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
         Step(10 * s, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one)."),
         Step(10 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
+        Step(8 * s, "Bridge and neck", "Pick and strum right by the bridge, then over the end of the neck: bright, then warm."),
         Step(8 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
-        Step(12 * s, "Play like on stage", "A bit of a song, at the dynamics you play live. End on a full chord."),
+        Step(10 * s, "Play like on stage", "A bit of a song, at the dynamics you play live. End on a full chord."),
         Step(8, "Let it ring", "Let the last chord ring out completely. Don't touch the strings.", kind="ring"),
         Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True, kind="still"),
     ]
