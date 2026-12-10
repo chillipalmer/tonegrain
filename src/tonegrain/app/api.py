@@ -201,7 +201,7 @@ class AppApi:
                 m = mon.Monitor(rec._sd, sess.device, sess.pickup_channel, sess.mic_channel,
                                 int(listen_out) - 1, sess.rate,
                                 block=int(self._settings.get("listen_block", mon.BLOCK)),
-                                latency=self._settings.get("listen_latency", "low"))
+                                latency=self._settings.get("listen_latency", mon.LATENCY))
                 m.set_volume_db(float(self._settings.get("listen_volume_db", 0.0)))
                 m.set_source("filtered")
                 m.start()
@@ -244,6 +244,12 @@ class AppApi:
         if self._run_script is not None and not self._run_script.done.is_set():
             out["script"] = self._run_script.status()
         if self._monitor is not None:
+            try:
+                if self._monitor.check_health():  # remember the block that works on this computer
+                    self._settings["listen_block"] = self._monitor.block
+                    self._save_settings()
+            except Exception as e:
+                out["listen_error"] = f"Headphone listening stopped: {e}"
             out["listen"] = self._monitor.status()
         return out
 

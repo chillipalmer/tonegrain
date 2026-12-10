@@ -156,3 +156,19 @@ def test_app_listens_and_morphs_during_a_take(tmp_path, monkeypatch):
     assert st["has_filter"]
     api.close_inputs()
     assert api._monitor is None
+
+
+def test_block_doubles_when_the_computer_cant_keep_up():
+    m = mon.Monitor(None, 0, 0, 1)
+    h = np.r_[0.5, np.zeros(99)]
+    m.set_learned(h, 1.0)
+    assert m.block == mon.BLOCK
+    assert not m.check_health(now=0.0)
+    m.underflows = 3
+    assert m.check_health(now=0.5) and m.block == 2 * mon.BLOCK and m.conv.B == 2 * mon.BLOCK
+    assert m.has_filter and m.mix == 1.0  # filter survives the restart
+    m.underflows = 4
+    assert not m.check_health(now=3.0)  # one more dropout is not enough
+    m.block = mon.MAX_BLOCK
+    m.underflows = 20
+    assert not m.check_health(now=3.5)  # never beyond the cap

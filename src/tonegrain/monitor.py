@@ -17,10 +17,11 @@ This is monitoring only: the recording stream is separate and untouched, and
 nothing here is written to disk. A soft limiter protects the ears if the
 headphone signal ever exceeds full scale.
 
-Delay: the processing adds one block (64 samples, 1.3 ms) and nothing else; the
+Delay: the processing adds one block (16 samples, 0.33 ms) and nothing else; the
 filter is minimum-phase. The rest is the interface driver's own buffering, so the
-stream asks for the smallest buffer it allows. Re-learning runs in a separate
-process so the audio thread never waits for it.
+stream asks for the smallest buffer it allows. If the computer can't keep up
+(dropouts in the headphones), the block size doubles automatically. Re-learning
+runs in a separate process so the audio thread never waits for it.
 """
 
 from __future__ import annotations
@@ -30,7 +31,11 @@ import time
 
 import numpy as np
 
-BLOCK = 64                  # samples per processing block (1.3 ms at 48 kHz); sets the added delay
+BLOCK = 16                  # samples per processing block (0.33 ms at 48 kHz); sets the added delay
+MAX_BLOCK = 128             # if the computer can't keep up, the block doubles up to this
+LATENCY = 0.0               # ask the driver for its smallest buffer (about 2 ms each way on a fast interface)
+UNDERFLOWS_TO_STEP_UP = 3   # this many dropouts within STEP_UP_WINDOW_S doubles the block
+STEP_UP_WINDOW_S = 2.0
 MONITOR_TAPS = 9600         # the pedal IR length: what you hear is what the pedal will do
 FADE_MS = 60.0              # crossfade on any change of filter or source
 SOURCES = ("pickup", "filtered", "mic")
@@ -114,7 +119,7 @@ class Monitor:
     """A low-latency duplex stream: pickup and mic in, the chosen source out to two outputs."""
 
     def __init__(self, backend, device: int, pickup_channel: int, mic_channel: int,
-                 out_channel: int = 0, rate: int = 48000, block: int = BLOCK, latency="low"):
+                 out_channel: int = 0, rate: int = 48000, block: int = BLOCK, latency=LATENCY):
         self._sd = backend
         self.device, self.rate, self.block, self.req_latency = device, rate, int(block), latency
         self.pickup_ch, self.mic_ch, self.out_ch = pickup_channel, mic_channel, out_channel
@@ -131,6 +136,8 @@ class Monitor:
         self.latency_ms: float | None = None
         self._in = np.zeros((0, 2))
         self._out = np.zeros((0, 2))
+        self._health = (time.monotonic(), 0)
+        self.stepped_up = 0
 
     # control (any thread)
 
@@ -217,6 +224,33 @@ class Monitor:
         if isinstance(lat, (tuple, list)) and len(lat) == 2:
             # input + output buffering + one processing block
             self.latency_ms = round(1000 * (float(lat[0]) + float(lat[1])) + 1000 * self.block / self.rate, 1)
+
+    def check_health(self, now: float | None = None) -> bool:
+        """Call now and then (the UI's meter poll). Doubles the block if dropouts keep happening.
+
+        Returns True if the stream was restarted with a bigger block."""
+        now = time.monotonic() if now is None else now
+        t0, n0 = self._health
+        if self.underflows - n0 >= UNDERFLOWS_TO_STEP_UP and self.block < MAX_BLOCK:
+            self.rebuild(self.block * 2)
+            self.stepped_up += 1
+            self._health = (now, self.underflows)
+            return True
+        if now - t0 >= STEP_UP_WINDOW_S:
+            self._health = (now, self.underflows)
+        return False
+
+    def rebuild(self, block: int) -> None:
+        """Restart the stream with another block size, keeping the source, level and filter."""
+        running = self._stream is not None
+        self.close()
+        self.block = int(block)
+        self.conv = PartitionedConvolver(self.block, MONITOR_TAPS, self.rate)
+        self.fade_blocks = self.conv.fade_blocks
+        self._in, self._out = np.zeros((0, 2)), np.zeros((0, 2))
+        self._push()
+        if running:
+            self.start()
 
     def close(self) -> None:
         if self._stream is not None:
