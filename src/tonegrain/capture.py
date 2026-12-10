@@ -544,7 +544,7 @@ class ScriptRun:
                 continue
             if t < st.seconds:
                 continue
-            if st.silent:
+            if st.silent or st.kind == "ring":  # a ring-out decays below 'playing' by design
                 self._advance(now)
                 continue
             enough = self._active_frames / self.rate >= ACTIVE_FRACTION * st.seconds

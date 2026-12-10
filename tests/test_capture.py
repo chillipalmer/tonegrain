@@ -305,3 +305,17 @@ def test_topups_only_when_bands_are_unsettled():
     run = _run_topup(np.concatenate([quiet + 1e-5, _pair(22, wobble_from=0), _pair(60, seed=1)]))
     assert run.topups == 1
     assert capture.TOPUP_MIN_SECONDS <= run.step_report[2]["seconds"] < 15
+
+
+def test_ring_out_is_not_held_for_playing():
+    t = [0.0]
+    clock = lambda: t[0]
+    sleep = lambda dt: t.__setitem__(0, t[0] + dt)
+    steps = [capture.Step(2, "quiet", "", silent=True, kind="noise"), capture.Step(5, "play", ""),
+             capture.Step(8, "Let it ring", "", kind="ring")]
+    rec = _ScriptedRecorder(lambda tt: 1e-4 if tt < 2 or tt > 8 else 1e-2, clock)
+    run = capture.ScriptRun(rec, steps, clock=clock, sleep=sleep, rate=48000)
+    run.recorder.start_take()
+    run._t0 = run._step_t0 = 0.0
+    run._run()
+    assert run.step_report[2]["seconds"] == pytest.approx(8, abs=0.1) and not run.step_report[2]["extended"]
