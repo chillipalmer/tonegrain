@@ -132,6 +132,7 @@ def list_inputs(backend=None) -> list[dict]:
         if d["max_input_channels"] >= 1:
             out.append({"index": i, "name": d["name"], "channels": int(d["max_input_channels"]),
                         "default_rate": float(d["default_samplerate"]),
+                        "outputs": int(d.get("max_output_channels", 0)),
                         "usable": d["max_input_channels"] >= 2})
     return out
 
@@ -272,6 +273,15 @@ class Recorder:
     def block_levels(self, start: int = 0) -> list[tuple[int, float]]:
         with self._lock:
             return self._block_levels[start:]
+
+    def take_audio(self) -> tuple[np.ndarray, np.ndarray]:
+        """A copy of everything recorded so far in the current take (pickup, mic)."""
+        with self._lock:
+            chunks = list(self._chunks or [])
+        if not chunks:
+            return np.zeros(0, np.float32), np.zeros(0, np.float32)
+        data = np.concatenate(chunks)
+        return data[:, 0], data[:, 1]
 
     def new_audio(self) -> np.ndarray | None:
         """Samples recorded since the last call, ``(n, 2)`` (pickup, mic), or None if none."""

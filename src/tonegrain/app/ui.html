@@ -91,6 +91,12 @@
   .steps div.on { border-color: var(--accent); color: var(--text); }
   .steps div.done { border-color: var(--good); }
   select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; padding: 3px 6px; }
+  .listen { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 8px 10px;
+            border: 1px solid var(--card-line); border-radius: 10px; background: var(--card); }
+  .seg { display: inline-flex; border: 1px solid var(--btn-line); border-radius: 16px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; background: transparent; padding: 4px 14px; color: var(--btn-text); }
+  .seg button.on { background: linear-gradient(var(--accent-hi), var(--accent)); color: var(--go-text); font-weight: 650; }
+  .listen input[type=range] { width: 110px; accent-color: var(--accent); }
   .meters { display: grid; grid-template-columns: 70px 1fr 64px; gap: 8px 10px; align-items: center; margin-top: 12px; }
   .meter { position: relative; height: 14px; border-radius: 7px; background: rgba(0,0,0,.18); overflow: hidden; }
   .meter .zone { position: absolute; top: 0; bottom: 0; background: rgba(90,180,90,.28); }
@@ -147,6 +153,10 @@
       <span>Microphone</span><input type="text" id="microphone" placeholder="e.g. SDC cardioid 20 cm" style="width:190px">
     </div>
     <p class="hint" style="margin:4px 0 0">Used to name the take and its IRs, and saved in the profile. Remembered for next time.</p>
+    <div class="row" style="margin-top:10px">
+      <span>Headphones</span><select id="listenOut"></select>
+      <span class="hint" id="listenHint"></span>
+    </div>
     <div class="row" style="margin-top:10px"><button class="primary" id="useInputs">Use these inputs</button></div>
     <p class="hint" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
   </div>
@@ -154,6 +164,13 @@
   <div class="meters hidden" id="meterBox">
     <span>Pickup</span><div class="meter" id="mP"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vP">–</span>
     <span>Mic</span><div class="meter" id="mM"><div class="zone"></div><div class="bar"></div><div class="hold"></div></div><span class="mval" id="vM">–</span>
+  </div>
+
+  <div class="listen hidden" id="listenBox">
+    <span>Listen</span>
+    <span class="seg"><button data-src="pickup">Pickup</button><button data-src="filtered" class="on">Filtered</button><button data-src="mic">Mic</button></span>
+    <input type="range" id="listenVol" min="-40" max="6" step="1" value="0" title="Headphone level (dB)">
+    <span class="hint" id="listenState"></span>
   </div>
 
   <div id="recLevels" class="hidden">
@@ -367,6 +384,9 @@ const rec = {
     $("dev").onchange = () => this.fillChannels();
     $("useInputs").onclick = () => this.useInputs();
     $("changeInputs").onclick = () => this.changeInputs();
+    document.querySelectorAll("#listenBox .seg button").forEach(b =>
+      b.onclick = async () => { const r = await this.api.set_listen(b.dataset.src); if (r.ok) this.showListen(r); });
+    $("listenVol").oninput = () => this.api.set_listen_volume(Number($("listenVol").value));
     $("checkLevels").onclick = () => this.checkLevels();
     $("recStart").onclick = () => this.start();
     $("recCancel").onclick = () => api.cancel_take();
@@ -401,14 +421,25 @@ const rec = {
     $("chP").innerHTML = opts; $("chM").innerHTML = opts;
     $("chP").value = saved && saved.device === d.index ? saved.pickup_channel : 1;
     $("chM").value = saved && saved.device === d.index ? saved.mic_channel : 2;
+    const outs = d.outputs || 0;
+    let lo = `<option value="0">Off</option>`;
+    for (let i = 1; i + 1 <= outs; i += 2) lo += `<option value="${i}">Outputs ${i}–${i + 1}</option>`;
+    $("listenOut").innerHTML = lo;
+    $("listenOut").value = saved && saved.device === d.index && saved.listen_out !== undefined ? saved.listen_out : (outs >= 2 ? 1 : 0);
+    $("listenHint").textContent = outs >= 2
+      ? "Hear the pickup turn into the learned sound. Mute these inputs in your interface's own monitor mixer, and use closed headphones."
+      : "This interface has no outputs to listen on.";
     $("devHint").textContent = (d.default_rate !== 48000 ? `This interface is set to ${d.default_rate / 1000} kHz; ToneGrain will switch it to 48 kHz. ` : "")
       + "Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.";
   },
 
   async useInputs() {
     if ($("chP").value === $("chM").value) { $("recMsg").textContent = "Pick two different inputs."; return; }
-    const r = await this.api.open_inputs(Number($("dev").value), Number($("chP").value), Number($("chM").value));
+    const r = await this.api.open_inputs(Number($("dev").value), Number($("chP").value), Number($("chM").value), Number($("listenOut").value || 0));
     if (!r.ok) { $("recMsg").textContent = "Couldn't open the inputs: " + r.error; return; }
+    $("listenBox").classList.toggle("hidden", !r.listen);
+    if (r.listen) { $("listenVol").value = r.listen.volume_db; this.showListen(r.listen); }
+    if (r.listen_error) $("recMsg").textContent = r.listen_error;
     this.inputsOpen = true;
     $("recMsg").textContent = "";
     $("recInputs").classList.add("hidden");
@@ -424,9 +455,20 @@ const rec = {
     this.inputsOpen = false;
     $("recInputs").classList.remove("hidden");
     $("meterBox").classList.add("hidden");
+    $("listenBox").classList.add("hidden");
     $("recLevels").classList.add("hidden");
     $("advice").innerHTML = ""; $("recStart").disabled = true;
     this.stepTo(1);
+  },
+
+  showListen(l) {
+    document.querySelectorAll("#listenBox .seg button").forEach(b => b.classList.toggle("on", b.dataset.src === l.source));
+    let t = "";
+    if (l.source === "filtered")
+      t = !l.has_filter ? "Plain pickup until the app has learned enough" :
+          l.mix >= 0.99 ? "Fully filtered" : `Filtered ${Math.round(100 * l.mix)}%, growing as bands settle`;
+    if (l.latency_ms) t += (t ? " · " : "") + `about ${Math.round(l.latency_ms)} ms delay`;
+    $("listenState").textContent = t;
   },
 
   stepTo(n) {
@@ -452,6 +494,7 @@ const rec = {
       if (!r.open) return;
       this.draw("P", r.pickup); this.draw("M", r.mic);
       if (r.script) this.showScript(r.script);
+      if (r.listen) this.showListen(r.listen);
     }, 80);
   },
 

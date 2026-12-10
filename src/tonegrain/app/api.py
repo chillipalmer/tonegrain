@@ -70,6 +70,8 @@ class AppApi:
         self._recorder: capture.Recorder | None = None
         self._run_script: capture.ScriptRun | None = None
         self._take_info: dict | None = None
+        self._monitor = None   # monitor.Monitor while headphone listening is on
+        self._learner = None
 
     # ---------------------------------------------------------------- settings
 
@@ -176,8 +178,10 @@ class AppApi:
             return {"devices": [], "error": f"Can't list audio inputs: {e}"}
         return {"devices": devs, "saved": self._settings.get("inputs")}
 
-    def open_inputs(self, device: int, pickup_channel: int, mic_channel: int) -> dict:
-        """Start metering. Channels are 1-based, as printed on the interface."""
+    def open_inputs(self, device: int, pickup_channel: int, mic_channel: int, listen_out: int = 0) -> dict:
+        """Start metering. Channels are 1-based, as printed on the interface.
+
+        ``listen_out`` > 0 also starts headphone monitoring on that output and the next one."""
         self.close_inputs()
         try:
             sess = capture.Session(int(device), int(pickup_channel) - 1, int(mic_channel) - 1)
@@ -187,14 +191,48 @@ class AppApi:
             return {"ok": False, "error": str(e)}
         self._recorder = rec
         self._settings["inputs"] = {"device": int(device), "pickup_channel": int(pickup_channel),
-                                    "mic_channel": int(mic_channel)}
+                                    "mic_channel": int(mic_channel), "listen_out": int(listen_out or 0)}
         self._save_settings()
-        return {"ok": True, "rate": sess.rate}
+        out = {"ok": True, "rate": sess.rate}
+        if listen_out:
+            from .. import monitor as mon
+
+            try:
+                m = mon.Monitor(rec._sd, sess.device, sess.pickup_channel, sess.mic_channel,
+                                int(listen_out) - 1, sess.rate,
+                                block=int(self._settings.get("listen_block", mon.BLOCK)),
+                                latency=self._settings.get("listen_latency", "low"))
+                m.set_volume_db(float(self._settings.get("listen_volume_db", 0.0)))
+                m.set_source("filtered")
+                m.start()
+                self._monitor = m
+                out["listen"] = m.status()
+            except Exception as e:  # recording still works without it
+                self._monitor = None
+                out["listen_error"] = f"Headphone listening didn't start: {e}"
+        return out
+
+    def set_listen(self, source: str) -> dict:
+        if self._monitor is None:
+            return {"ok": False}
+        self._monitor.set_source(source)
+        return {"ok": True, **self._monitor.status()}
+
+    def set_listen_volume(self, db: float) -> dict:
+        if self._monitor is None:
+            return {"ok": False}
+        self._monitor.set_volume_db(float(db))
+        self._settings["listen_volume_db"] = float(db)
+        self._save_settings()
+        return {"ok": True}
 
     def close_inputs(self) -> None:
         if self._run_script is not None and not self._run_script.done.is_set():
             self._run_script.cancel()
             self._run_script.done.wait(2)
+        if self._monitor is not None:
+            self._monitor.close()
+            self._monitor = None
         if self._recorder is not None:
             self._recorder.close()
             self._recorder = None
@@ -205,6 +243,8 @@ class AppApi:
         out = {"open": True, **self._recorder.meters()}
         if self._run_script is not None and not self._run_script.done.is_set():
             out["script"] = self._run_script.status()
+        if self._monitor is not None:
+            out["listen"] = self._monitor.status()
         return out
 
     def level_check_start(self) -> dict:
@@ -245,7 +285,16 @@ class AppApi:
         steps = capture.playing_script(minutes)
         run = capture.ScriptRun(self._recorder, steps)
         self._run_script = run
+        self._learner = None
+        if self._monitor is not None:
+            from .. import monitor as mon
+
+            self._monitor.reset()
+            self._learner = mon.MorphLearner(self._recorder, run, self._monitor, opts.train_settings(),
+                                             self._recorder.session.rate, opts.voicing())
         run.start()
+        if self._learner is not None:
+            self._learner.start()
         threading.Thread(target=self._after_take, args=(run, steps, opts), daemon=True).start()
         return {"started": True, "total": run.total_seconds, "name": opts.name}
 
@@ -309,6 +358,8 @@ class AppApi:
             return
         self.pickup, self.mic = p_path, m_path
         opts.name = name
+        if self._learner is not None:  # hear the final filter while the IRs are made
+            threading.Thread(target=self._learner.finish, args=(pickup, mic), daemon=True).start()
         self._run(p_path, m_path, opts)
 
     # ---------------------------------------------------------------- the work
