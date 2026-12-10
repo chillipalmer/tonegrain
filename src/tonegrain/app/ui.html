@@ -336,7 +336,7 @@
     <span class="hint">if an IR would clip, an inaudible treble phase shift keeps its level</span>
 
     <label><input type="checkbox" id="check" checked> Quality check</label>
-    <span class="hint">score the IR on a quarter of the take held out in short slices from every part of it (adds a few seconds)</span>
+    <span class="hint">score the exported IR on a quarter of the take held out in short slices, and on your newest earlier take of the same instrument and mic (adds a few seconds)</span>
   </div>
 </details>
 
@@ -452,8 +452,23 @@ function showResult(r) {
       + bar("Bare pickup", c.raw_pickup, "#a7998a")
       + ("fitted_eq" in c ? bar("Simple EQ", c.fitted_eq, "#c9a46c") : "")
       + bar("Your IR", c.pedal_ir, "linear-gradient(90deg,#f4a650,#d9782a)", true);
+    score += `<div class="sub2" style="margin-top:4px">Scored on slices of this take held back from training, as the exported file.</div>`;
   } else {
     score = `<h3>IRs ready</h3>`;
+  }
+  const x = r.cross_check;
+  if (x && "studio" in x) {
+    score += `<div class="sub2" style="margin-top:8px"><b>On your earlier take “${esc(x.take)}”</b>, which these IRs never heard: `
+      + `IR ${x.studio.toFixed(1)} dB`
+      + ("fitted_eq" in x ? `, simple EQ ${x.fitted_eq.toFixed(1)} dB` : "")
+      + `, bare pickup ${x.raw_pickup.toFixed(1)} dB. This is the fairest score.</div>`;
+  }
+  const shorter = (x && x.shorter) || (c && c.shorter) || [];
+  if (shorter.length) {
+    const full = x && "studio" in x ? x.studio : c ? c.pedal_ir : null;
+    score += `<div class="sub2" style="margin-top:6px">If the pedal's IR length is set shorter (lower latency): `
+      + (full !== null ? `200 ms ${full.toFixed(1)} dB, ` : "")
+      + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</div>";
   }
   const cov = r.coverage;
   if (cov && cov.needed) {

@@ -42,8 +42,12 @@ def pedal_run(tmp_path_factory):
     pair = make_pair(seed=31, duration_s=70.0, scenario="guitar")
     write_wav(d / "05 - DI.wav", pair.pickup, pair.sample_rate)
     write_wav(d / "05 - Mic.wav", pair.mic, pair.sample_rate)
+    other = make_pair(seed=32, duration_s=30.0, scenario="guitar")  # an independent take, same instrument
+    write_wav(d / "06 - DI.wav", other.pickup, other.sample_rate)
+    write_wav(d / "06 - Mic.wav", other.mic, other.sample_rate)
     out = tmp_path_factory.mktemp("out")
-    r = make_pedal_irs(d / "05 - DI.wav", d / "05 - Mic.wav", out, PedalIrOptions(), log=lambda _m: None)
+    opts = PedalIrOptions(check_take=(str(d / "06 - DI.wav"), str(d / "06 - Mic.wav")))
+    r = make_pedal_irs(d / "05 - DI.wav", d / "05 - Mic.wav", out, opts, log=lambda _m: None)
     return r
 
 
@@ -71,8 +75,42 @@ def test_makeup_gain_restores_level_and_is_shared(pedal_run):
 def test_quality_check_and_notes(pedal_run):
     c = pedal_run.check
     assert c and c["pedal_ir"] < c["raw_pickup"]
+    assert [s["ms"] for s in c["shorter"]] == [100, 40]
     notes = (pedal_run.out_dir / "05 - notes.txt").read_text()
     assert "9600 samples" in notes and "original offset" in notes
+    assert "exported 24-bit WAV" in notes and "first  40 ms" in notes
+
+
+def test_written_irs_are_checked_on_another_take(pedal_run):
+    x = pedal_run.cross_check
+    assert x and x["take"] == "06" and {"studio", "stage", "fitted_eq", "raw_pickup"} <= x.keys()
+    assert x["studio"] < x["raw_pickup"]
+    notes = (pedal_run.out_dir / "05 - notes.txt").read_text()
+    assert "Check on another take (06" in notes
+    import json
+
+    settings = json.loads((pedal_run.out_dir / "05 - settings.json").read_text())
+    assert settings["other_take_check_lsd_db"]["studio"] == x["studio"]
+
+
+def test_as_written_is_24_bit_and_under_the_ceiling(rng):
+    from tonegrain.irpack import _as_written
+
+    h = np.zeros(16384)
+    h[:4000] = rng.standard_normal(4000) * np.exp(-np.arange(4000) / 400) * 0.1
+    h[0] = 1.2
+    ir = _as_written(h, PEDAL_TAPS, 48000, keep_level=True)
+    assert len(ir) == PEDAL_TAPS and np.max(np.abs(ir)) <= 10 ** (-0.3 / 20) + 1e-9
+    np.testing.assert_array_equal(ir * 2**23, np.round(ir * 2**23))
+
+
+def test_dilate_grows_the_mask_both_ways():
+    from tonegrain.irpack import _dilate
+
+    m = np.zeros(20, dtype=bool)
+    m[8:10] = True
+    assert np.flatnonzero(_dilate(m, 3)).tolist() == list(range(5, 13))
+    assert np.flatnonzero(_dilate(m, 0)).tolist() == [8, 9]
 
 
 def test_fit_peak_keeps_level_and_magnitude(rng):
