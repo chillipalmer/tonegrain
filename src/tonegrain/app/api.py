@@ -236,7 +236,9 @@ class AppApi:
         except (TypeError, ValueError) as e:
             return {"started": False, "error": f"Check the settings: {e}"}
         if not opts.name:
-            opts.name = "Take " + time.strftime("%Y-%m-%d %H%M")
+            parts = [x for x in (opts.instrument, opts.microphone) if x]
+            opts.name = " - ".join(parts + [time.strftime("%Y-%m-%d %H%M")]) if parts \
+                else "Take " + time.strftime("%Y-%m-%d %H%M")
         self._settings["options"] = {k: v for k, v in (raw_options or {}).items() if k != "name"}
         self._save_settings()
         self._busy = True
@@ -303,6 +305,8 @@ class AppApi:
 
         return PedalIrOptions(
             name=str(raw.get("name") or "").strip(),
+            instrument=str(raw.get("instrument") or "").strip(),
+            microphone=str(raw.get("microphone") or "").strip(),
             stage=bool(raw.get("stage", True)),
             low_cut_hz=num("low_cut_hz") if raw.get("low_cut_on") else None,
             quack_cut_db=num("quack_cut_db") if raw.get("quack_on") else None,

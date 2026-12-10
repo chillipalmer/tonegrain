@@ -133,8 +133,13 @@
       <span>Interface</span><select id="dev"></select>
       <span>Pickup input</span><select id="chP"></select>
       <span>Mic input</span><select id="chM"></select>
-      <button id="useInputs">Use these</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <span>Instrument</span><input type="text" id="instrument" placeholder="e.g. Cavaquinho" style="width:170px">
+      <span>Microphone</span><input type="text" id="microphone" placeholder="e.g. SDC cardioid 20 cm" style="width:190px">
+    </div>
+    <p class="hint" style="margin:4px 0 0">Used to name the take and its IRs, and saved in the profile. Remembered for next time.</p>
+    <div class="row" style="margin-top:10px"><button class="primary" id="useInputs">Use these inputs</button></div>
     <p class="hint" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
   </div>
 
@@ -186,7 +191,7 @@
 <div class="panel">
   <div class="opts">
     <label for="name">Name</label>
-    <div class="row"><input type="text" id="name" placeholder="take name"><span class="hint">used for the folder and file names</span></div>
+    <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
     <label><input type="checkbox" id="stage" checked> Stage IR</label>
     <span class="hint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
@@ -226,7 +231,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["keep_level", "stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["instrument", "microphone", "keep_level", "stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -472,7 +477,11 @@ const rec = {
     $("sTitle").textContent = s.title;
     $("sDetail").textContent = s.detail;
     $("sCount").textContent = Math.ceil(s.step_left);
-    $("sNext").textContent = s.next ? "Next: " + s.next : "";
+    const soon = s.next && s.step_left <= 3;
+    $("sNext").textContent = s.next ? (soon ? `Get ready: ${s.next}` : "Next: " + s.next) : "";
+    $("sNext").style.color = soon ? "var(--accent)" : "";
+    $("sNext").style.fontWeight = soon ? "700" : "";
+    $("sNext").style.fontSize = soon ? "16px" : "";
     $("sProg").style.width = (100 * s.elapsed / s.total) + "%";
     const left = Math.max(0, Math.ceil(s.total - s.elapsed));
     $("recClock").textContent = `Recording · ${left} s left`;

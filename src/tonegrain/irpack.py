@@ -144,6 +144,8 @@ def fit_peak(h: np.ndarray, sample_rate: int, ceiling: float) -> tuple[np.ndarra
 @dataclass
 class PedalIrOptions:
     name: str = ""
+    instrument: str = ""
+    microphone: str = ""
     taps: int = PEDAL_TAPS
     rate: int = PEDAL_RATE
     stage: bool = True
@@ -258,7 +260,8 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         msgs.append(m)
         log(m)
 
-    profiles = train([take], opts.train_settings(), name, {"source": "make-irs"}, variants, log=tlog)
+    profiles = train([take], opts.train_settings(), name, {"source": "make-irs", **({"instrument": opts.instrument} if opts.instrument else {}),
+                                                   **({"microphone": opts.microphone} if opts.microphone else {})}, variants, log=tlog)
     result.warnings += [m[len("warning: "):] for m in msgs if m.startswith("warning: ")]
 
     voicing = opts.voicing()
@@ -305,7 +308,9 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
 def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Voicing) -> str:
     lines = [f"{name}: impulse responses for a hardware IR loader", "",
-             f"Made from {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic).", "",
+             f"Made from {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic).",
+             *([f"Instrument: {opts.instrument}"] if opts.instrument else []),
+             *([f"Microphone: {opts.microphone}"] if opts.microphone else []), "",
              "Files",
              f"  {name} - studio.wav   full correction",
              f"  {name} - stage.wav    boost between 80 and 250 Hz capped at +3 dB, for feedback resistance"

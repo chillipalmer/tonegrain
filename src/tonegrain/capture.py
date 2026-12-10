@@ -51,20 +51,22 @@ class Step:
 def playing_script(minutes: float = 1.0) -> list[Step]:
     """What to play, in order. Follows the capture guide's mix of techniques and dynamics.
 
-    The first step is silence for the noise floor. Playing steps scale with
-    ``minutes`` (1 minute of playing by default).
+    Starts with silence for the noise floor and ends with a long ring-out.
+    Playing steps scale with ``minutes`` (about 1 minute of playing by
+    default); each is long enough to settle into rather than rush.
     """
-    s = max(0.5, float(minutes)) / 1.0
+    s = max(0.5, float(minutes))
     return [
-        Step(5, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True),
-        Step(9 * s, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck."),
-        Step(9 * s, "Single notes, loud", "Now play single notes hard, high to low, open strings and up the neck."),
-        Step(9 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
-        Step(9 * s, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one)."),
-        Step(8 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
-        Step(6 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
-        Step(10 * s, "Play like on stage", "A bit of a song, at the dynamics you play live."),
-        Step(2, "Let it ring", "Let the last chord ring out, then stay still.", silent=True),
+        Step(6, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True),
+        Step(10 * s, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck."),
+        Step(10 * s, "Single notes, loud", "Now play single notes hard, high to low, open strings and up the neck."),
+        Step(10 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
+        Step(10 * s, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one)."),
+        Step(10 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
+        Step(8 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
+        Step(12 * s, "Play like on stage", "A bit of a song, at the dynamics you play live. End on a full chord."),
+        Step(8, "Let it ring", "Let the last chord ring out completely. Don't touch the strings."),
+        Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True),
     ]
 
 
