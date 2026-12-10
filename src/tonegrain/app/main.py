@@ -61,6 +61,11 @@ class _Bridge:
     def audition_load(self, out_dir, pickup, mic, start, end):
         return self._api.audition_load(out_dir, pickup, mic, start, end)
     def audition_save(self, out_dir, entry): return self._api.audition_save(out_dir, entry)
+    def library_list(self): return self._api.library_list()
+    def library_open(self, path): return self._api.library_open(path)
+    def library_notes(self, path, notes): return self._api.library_notes(path, notes)
+    def library_favourite(self, path, on=True): return self._api.library_favourite(path, on)
+    def library_remake(self, path, options): return self._api.library_remake(path, options)
 
 
 def main() -> int:

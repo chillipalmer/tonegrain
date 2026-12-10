@@ -238,7 +238,7 @@ def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool) ->
     if keep_level:
         h, _ = fit_peak(h, sample_rate, ceiling)
     h, _ = truncate_ir(h, taps, sample_rate)
-    h = h * min(1.0, ceiling / float(np.max(np.abs(h))))
+    h = h * min(1.0, ceiling / float(np.max(np.abs(h))) * (1 - 1e-9))
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "ir.wav"
         write_wav(path, h, sample_rate, "PCM_24", protect_peak=False, dither=False)
@@ -408,7 +408,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
     # one common scale, only if still needed, so both IRs fit the fixed-point ceiling and stay level-matched
     peak = max(float(np.max(np.abs(h))) for h in irs.values())
-    scale = min(1.0, ceiling / peak)
+    scale = min(1.0, ceiling / peak * (1 - 1e-9))  # a hair under, so rounding can't land on the ceiling
     result.makeup_gain_db = round(float(-20 * np.log10(scale)), 2)
 
     for variant, h in irs.items():
