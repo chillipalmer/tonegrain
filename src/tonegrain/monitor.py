@@ -34,8 +34,9 @@ import numpy as np
 BLOCK = 16                  # samples per processing block (0.33 ms at 48 kHz); sets the added delay
 MAX_BLOCK = 128             # if the computer can't keep up, the block doubles up to this
 LATENCY = 0.0               # ask the driver for its smallest buffer (about 2 ms each way on a fast interface)
-UNDERFLOWS_TO_STEP_UP = 3   # this many dropouts within STEP_UP_WINDOW_S doubles the block
-STEP_UP_WINDOW_S = 2.0
+UNDERFLOWS_TO_STEP_UP = 2   # this many dropouts within STEP_UP_WINDOW_S doubles the block
+STEP_UP_WINDOW_S = 10.0
+GIL_SWITCH_S = 0.0005       # let the audio thread in quickly: Python's default (5 ms) exceeds the buffer
 MONITOR_TAPS = 9600         # the pedal IR length: what you hear is what the pedal will do
 FADE_MS = 60.0              # crossfade on any change of filter or source
 SOURCES = ("pickup", "filtered", "mic")
@@ -197,7 +198,8 @@ class Monitor:
         return soft_limit(self.volume * y)
 
     def _callback(self, indata, outdata, frames, time_info, status):
-        if status and getattr(status, "output_underflow", False):
+        if status and any(getattr(status, k, False) for k in
+                          ("output_underflow", "output_overflow", "input_overflow", "input_underflow")):
             self.underflows += 1
         x = np.asarray(indata)[:, [self.pickup_ch, self.mic_ch]]
         self._in = np.concatenate([self._in, x]) if len(self._in) else x
@@ -214,6 +216,12 @@ class Monitor:
     def start(self) -> None:
         if self._stream is not None:
             return
+        import sys
+
+        # Other Python threads (recording, meters, band tracking) may otherwise hold the
+        # interpreter for up to 5 ms, longer than the whole headphone buffer: clicks.
+        if sys.getswitchinterval() > GIL_SWITCH_S:
+            sys.setswitchinterval(GIL_SWITCH_S)
         n_in = max(self.pickup_ch, self.mic_ch) + 1
         n_out = self.out_ch + 2
         self._stream = self._sd.Stream(device=(self.device, self.device), channels=(n_in, n_out),

@@ -33,6 +33,7 @@ CLIP_DBFS = -0.5          # a peak at or above this counts as a clip
 TARGET_PEAK_DBFS = -9.0   # aim for loud playing to peak here
 OK_PEAK_RANGE = (-15.0, -5.0)
 MIN_RANGE_DB = 40.0       # loud peaks should sit this far above the noise floor
+RECORD_BLOCK = 1024       # samples per recording callback (21 ms); the take is unchanged by it
 
 
 def _db(x: float) -> float:
@@ -230,8 +231,12 @@ class Recorder:
             # switch the device to our rate; refuse a hidden sample-rate conversion
             extra["extra_settings"] = self._sd.CoreAudioSettings(change_device_parameters=True,
                                                                  fail_if_conversion_required=True)
+        # A fixed, generous block: if headphone monitoring shrinks the interface's buffer to a few
+        # samples, this stream still calls Python only ~47 times a second (instead of thousands),
+        # so it never crowds out the monitor's audio thread. Samples are unaffected.
         self._stream = self._sd.InputStream(device=s.device, channels=channels, samplerate=s.rate,
-                                            dtype="float32", latency="high", callback=self._callback, **extra)
+                                            blocksize=RECORD_BLOCK, dtype="float32", latency="high",
+                                            callback=self._callback, **extra)
         self._stream.start()
         actual = int(round(getattr(self._stream, "samplerate", s.rate)))
         if actual != s.rate:

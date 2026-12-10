@@ -218,6 +218,18 @@ class AppApi:
         self._monitor.set_source(source)
         return {"ok": True, **self._monitor.status()}
 
+    def set_listen_block(self, block: int) -> dict:
+        """Headphone buffer size in samples: smaller is less delay, larger is safer against clicks."""
+        if self._monitor is None:
+            return {"ok": False}
+        block = int(block)
+        if block not in (16, 32, 64, 128):
+            return {"ok": False, "error": "block must be 16, 32, 64 or 128"}
+        self._monitor.rebuild(block)
+        self._settings["listen_block"] = block
+        self._save_settings()
+        return {"ok": True, **self._monitor.status()}
+
     def set_listen_volume(self, db: float) -> dict:
         if self._monitor is None:
             return {"ok": False}

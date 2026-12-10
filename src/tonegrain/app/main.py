@@ -49,6 +49,7 @@ class _Bridge:
         return self._api.open_inputs(device, pickup_channel, mic_channel, listen_out)
     def set_listen(self, source): return self._api.set_listen(source)
     def set_listen_volume(self, db): return self._api.set_listen_volume(db)
+    def set_listen_block(self, block): return self._api.set_listen_block(block)
     def close_inputs(self): return self._api.close_inputs()
     def meters(self): return self._api.meters()
     def level_check_start(self): return self._api.level_check_start()
