@@ -80,7 +80,8 @@ def test_fit_peak_keeps_level_and_magnitude(rng):
 
     from tonegrain.irpack import fit_peak
 
-    h = rng.standard_normal(4096) * np.exp(-np.arange(4096) / 300) * 0.05
+    h = np.zeros(8192)  # room for the all-pass tail
+    h[:2048] = rng.standard_normal(2048) * np.exp(-np.arange(2048) / 300) * 0.05
     h[0] = 1.05  # level-matched minimum-phase filter whose first tap is over full scale
     y, fc = fit_peak(h, 48000, 10 ** (-0.3 / 20))
     assert fc is not None and np.max(np.abs(y)) <= 10 ** (-0.3 / 20)
