@@ -91,3 +91,50 @@ def test_cli_export_ir_with_voicing(tmp_path, profile):
     assert side["voicing"] == {"quack_cut_db": 4.0, "quack_hz": 1000.0, "air_db": 3.0, "air_hz": 10000.0}
     info = sf.info(str(out))
     assert info.samplerate == SR and info.subtype == "PCM_24"
+
+
+def test_strength_scales_the_correction_shape(profile):
+    from tonegrain.fir import correction_reference_db
+
+    f = np.geomspace(100, 8000, 200)
+    h0, b0, _ = profile_at_rate(profile, SR, False)
+    full = frequency_response_db(h0, f, SR)
+    lin = np.linspace(0, SR / 2, 32769)  # the reference is taken on the redesign's linear grid
+    ref = correction_reference_db(lin, frequency_response_db(h0, np.maximum(lin, 1.0), SR))
+    for s in (0.0, 0.5, 1.25):
+        h, b, _ = profile_at_rate(profile, SR, False, Voicing(strength=s))
+        got = frequency_response_db(h, f, SR)
+        want = ref + s * (full - ref)
+        assert np.sqrt(np.mean((got - want) ** 2)) < 0.5, s
+        np.testing.assert_array_equal(b, b0)  # the EQ baseline stays a full-strength fit
+    flat = frequency_response_db(profile_at_rate(profile, SR, False, Voicing(strength=0.0))[0], f, SR)
+    assert np.ptp(flat) < 1.5
+    with pytest.raises(ValueError):
+        Voicing(strength=1.6)
+
+
+def test_stage_notch_and_low_cut_shape():
+    from tonegrain.voicing import StageShaping
+
+    sh = StageShaping(notch_hz=196.0, notch_db=8.0, notch_q=6.0, low_cut_hz=80.0)
+    g = sh.gain_db(np.array([196.0, 400.0, 2000.0, 80.0]))
+    assert g[0] == pytest.approx(-8.0 - 10 * np.log10(1 + (80 / 196) ** 4), abs=0.05)
+    assert g[1] > -1.0 and abs(g[2]) < 0.05 and g[3] == pytest.approx(-3.0, abs=0.3)
+    assert not StageShaping().active
+    with pytest.raises(ValueError):
+        StageShaping(notch_hz=20.0)
+
+
+def test_suggest_notch_finds_the_body_boost():
+    from scipy import signal
+
+    from tonegrain.voicing import suggest_notch_hz
+
+    imp = np.zeros(8192)
+    imp[0] = 1.0
+    b, a = signal.iirpeak(193.0, 6.0, fs=SR)  # the filter's body boost, plus a smaller bump higher up
+    h = imp + 4 * signal.lfilter(b, a, imp)
+    b2, a2 = signal.iirpeak(440.0, 4.0, fs=SR)
+    h = h + 1.5 * signal.lfilter(b2, a2, imp)
+    assert suggest_notch_hz(h, SR) == pytest.approx(193.0, rel=0.02)
+    assert suggest_notch_hz(imp, SR) is None

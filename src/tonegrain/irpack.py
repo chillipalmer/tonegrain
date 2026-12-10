@@ -32,7 +32,7 @@ from .metrics import compare
 from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
 from .profile import SUFFIX
 from .render import convolve
-from .voicing import Voicing
+from .voicing import StageShaping, Voicing, apply_stage_shaping, suggest_notch_hz
 
 PEDAL_RATE = STANDARD_RATE  # 48 kHz
 PEDAL_TAPS = 9600  # 200 ms at 48 kHz
@@ -156,6 +156,12 @@ class PedalIrOptions:
     quack_hz: float | None = None
     air_db: float | None = None
     air_hz: float | None = None
+    strength: float = 1.0  # share of the learned correction, 0..1.5
+    stage_notch: bool = False  # notch the body resonance in the stage IR
+    stage_notch_hz: float | None = None  # None: use the suggested frequency
+    stage_notch_db: float = 6.0
+    stage_notch_q: float = 6.0
+    stage_low_cut_hz: float | None = None
     keep_level: bool = True  # treble all-pass instead of scaling when the peak would clip
     check_holdout: bool = True  # score on a quarter held out in slices before training on everything
     holdout_fraction: float = 0.25
@@ -163,7 +169,11 @@ class PedalIrOptions:
     check_take: tuple[str, str] | None = None  # (pickup, mic) of another take: score the written WAVs on it
 
     def voicing(self) -> Voicing:
-        return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz)
+        return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz, self.strength)
+
+    def stage_shaping(self, notch_hz: float | None) -> StageShaping:
+        return StageShaping(notch_hz if self.stage_notch else None, self.stage_notch_db, self.stage_notch_q,
+                            self.stage_low_cut_hz)
 
     def train_settings(self) -> TrainSettings:
         s = TrainSettings()
@@ -181,6 +191,8 @@ class PedalIrResult:
     truncation: dict = field(default_factory=dict)
     check: dict | None = None
     cross_check: dict | None = None
+    suggested_notch_hz: float | None = None
+    stage_shaping: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -366,9 +378,22 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
     voicing = opts.voicing()
     ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
+    studio = next(p for p in profiles if p.variant == "studio")
+    h_studio = profile_at_rate(studio, sr, allow_resample=True, voicing=voicing)[0]
+    hz = suggest_notch_hz(h_studio, sr)
+    result.suggested_notch_hz = round(hz, 1) if hz else None
+    if hz:
+        log(f"body resonance the IR boosts most: {hz:.0f} Hz")
+    shaping = opts.stage_shaping(opts.stage_notch_hz or hz)
+    if opts.stage_notch and shaping.notch_hz is None:
+        result.warnings.append("no clear body resonance to notch; give the notch frequency to set one by hand")
     irs = {}
     for p in profiles:
-        h, _, _ = profile_at_rate(p, opts.rate, allow_resample=True, voicing=voicing)
+        h, _, lat = profile_at_rate(p, opts.rate, allow_resample=True, voicing=voicing)
+        if p.variant == "stage" and shaping.active:
+            h, _ = apply_stage_shaping(h, opts.rate, p.phase, lat, shaping)
+            result.stage_shaping = shaping.to_dict()
+            log("stage: " + ", ".join(f"{k} {v:g}" for k, v in result.stage_shaping.items()))
         fc = None
         if opts.keep_level:
             h, fc = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
@@ -417,6 +442,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         "options": {k: v for k, v in asdict(opts).items() if v is not None},
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
+        "suggested_notch_hz": result.suggested_notch_hz, "stage_shaping": result.stage_shaping,
         "warnings": result.warnings,
     }, indent=2) + "\n")
     result.files.append(notes)
@@ -473,6 +499,14 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
                   *[f"  {v:<10}  {c[v]:.2f} dB" for v in ("studio", "stage") if v in c], ""]
     if voicing.active:
         lines += ["Voicing: " + ", ".join(f"{k} {v:g}" for k, v in voicing.to_dict().items()), ""]
+    if r.stage_shaping:
+        sh = r.stage_shaping
+        lines += ["Stage IR extras: " + ", ".join(
+            ([f"{sh['notch_db']:g} dB notch at {sh['notch_hz']:g} Hz (Q {sh['notch_q']:g})"] if "notch_hz" in sh else [])
+            + ([f"low-cut at {sh['low_cut_hz']:g} Hz"] if "low_cut_hz" in sh else [])), ""]
+    if r.suggested_notch_hz:
+        lines += [f"Body resonance the IR boosts most: {r.suggested_notch_hz:.0f} Hz "
+                  "(the first place to notch if it feeds back).", ""]
     if opts.low_cut_hz:
         lines += [f"Low-cut built in at {opts.low_cut_hz:g} Hz.", ""]
     if r.warnings:

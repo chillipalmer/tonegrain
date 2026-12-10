@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import json
 import platform
 from dataclasses import asdict, dataclass, field
@@ -196,13 +198,14 @@ def profile_at_rate(profile: Profile, sample_rate: int, allow_resample: bool,
                     voicing: Voicing | None = None) -> tuple[np.ndarray, np.ndarray | None, float]:
     """Return (filter, baseline filter, latency in samples) at ``sample_rate``.
 
-    ``voicing`` (quack cut / air) is applied to both the model and the baseline.
+    ``voicing`` (quack cut / air) is applied to both the model and the baseline;
+    its correction strength only to the model.
     """
     h, b, lat = _profile_at_rate(profile, sample_rate, allow_resample)
     if voicing is not None and voicing.active:
         h, lat = apply_voicing(h, sample_rate, profile.phase, lat, voicing)
-        if b is not None:
-            b, _ = apply_voicing(b, sample_rate, "minimum", 0.0, voicing)
+        if b is not None:  # the baseline gets the taste controls but stays a full-strength fit
+            b, _ = apply_voicing(b, sample_rate, "minimum", 0.0, dataclasses.replace(voicing, strength=1.0))
     return h, b, lat
 
 

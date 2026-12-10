@@ -127,3 +127,27 @@ def test_fit_peak_keeps_level_and_magnitude(rng):
     _, b = signal.freqz(y, worN=2048)
     np.testing.assert_allclose(np.abs(b), np.abs(a), rtol=1e-6)
     assert fit_peak(h * 0.5, 48000, 10 ** (-0.3 / 20))[1] is None
+
+
+def test_stage_notch_low_cut_and_strength(tmp_path):
+    from tonegrain.fir import frequency_response_db
+
+    pair = make_pair(seed=33, duration_s=20.0, scenario="guitar")
+    write_wav(tmp_path / "07 - DI.wav", pair.pickup, pair.sample_rate)
+    write_wav(tmp_path / "07 - Mic.wav", pair.mic, pair.sample_rate)
+    opts = PedalIrOptions(check_holdout=False, strength=0.8, stage_notch=True, stage_notch_hz=180.0,
+                          stage_notch_db=9.0, stage_low_cut_hz=70.0)
+    r = make_pedal_irs(tmp_path / "07 - DI.wav", tmp_path / "07 - Mic.wav", tmp_path / "out", opts, log=lambda _m: None)
+    assert r.stage_shaping == {"notch_hz": 180.0, "notch_db": 9.0, "notch_q": 6.0, "low_cut_hz": 70.0}
+    plain = make_pedal_irs(tmp_path / "07 - DI.wav", tmp_path / "07 - Mic.wav", tmp_path / "plain",
+                           PedalIrOptions(check_holdout=False, strength=0.8), log=lambda _m: None)
+    stage = sf.read(str(r.out_dir / "07 - stage.wav"))[0]
+    before = sf.read(str(plain.out_dir / "07 - stage.wav"))[0]
+    f = np.array([40.0, 180.0, 3000.0])
+    d = frequency_response_db(stage, f, 48000) - frequency_response_db(before, f, 48000)
+    assert d[1] == pytest.approx(-9.0 - 10 * np.log10(1 + (70 / 180) ** 4), abs=1.0)
+    assert d[0] < -6.0 and abs(d[2]) < 0.3
+    np.testing.assert_allclose(sf.read(str(r.out_dir / "07 - studio.wav"))[0],
+                               sf.read(str(plain.out_dir / "07 - studio.wav"))[0], atol=1e-6)  # studio untouched
+    notes = (r.out_dir / "07 - notes.txt").read_text()
+    assert "9 dB notch at 180 Hz" in notes and "strength 0.8" in notes

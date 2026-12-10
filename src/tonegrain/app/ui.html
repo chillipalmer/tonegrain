@@ -56,7 +56,7 @@
   .opts { display: grid; grid-template-columns: 150px 1fr; gap: 9px 12px; align-items: center; }
   .opts .hint, .hint { color: var(--muted); font-size: 11.5px; }
   label { cursor: default; }
-  input[type=checkbox] { accent-color: var(--accent); }
+  input[type=checkbox], input[type=range] { accent-color: var(--accent); }
   input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--field);
           border: 1px solid var(--field-line); border-radius: 7px; padding: 4px 8px; }
   input[type=number] { width: 72px; }
@@ -335,6 +335,19 @@
     <label><input type="checkbox" id="stage" checked> Stage IR</label>
     <span class="hint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
 
+    <label for="strength">Correction strength</label>
+    <div class="row"><input type="range" id="strength" min="0" max="150" step="5" value="100" style="width:180px">
+      <span id="strengthVal" style="min-width:42px">100%</span><span class="hint">how much of the learned change to use, for every IR</span></div>
+
+    <label><input type="checkbox" id="stage_notch_on"> Stage: body notch</label>
+    <div class="row"><input type="number" id="stage_notch_db" value="6" min="1" max="18" step="1"> dB at
+      <input type="number" id="stage_notch_hz" placeholder="auto" min="50" max="1000" step="1"> Hz
+      <span class="hint">a narrow cut at the body boom that feeds back first; leave Hz empty to find it from the take</span></div>
+
+    <label><input type="checkbox" id="stage_low_cut_on"> Stage: low-cut</label>
+    <div class="row"><input type="number" id="stage_low_cut_hz" value="100" min="20" max="400" step="5"> Hz
+      <span class="hint">in the stage IR only</span></div>
+
     <label><input type="checkbox" id="low_cut_on"> Low-cut</label>
     <div class="row"><input type="number" id="low_cut_hz" value="80" min="20" max="400" step="5"> Hz
       <span class="hint">set just below the lowest note</span></div>
@@ -369,7 +382,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["instrument", "microphone", "keep_level", "stage", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -421,6 +434,10 @@ function syncEnabled() {
   $("low_cut_hz").disabled = !$("low_cut_on").checked;
   $("quack_cut_db").disabled = $("quack_hz").disabled = !$("quack_on").checked;
   $("air_db").disabled = $("air_hz").disabled = !$("air_on").checked;
+  $("stage_notch_db").disabled = $("stage_notch_hz").disabled = !($("stage_notch_on").checked && $("stage").checked);
+  $("stage_notch_on").disabled = $("stage_low_cut_on").disabled = !$("stage").checked;
+  $("stage_low_cut_hz").disabled = !($("stage_low_cut_on").checked && $("stage").checked);
+  $("strengthVal").textContent = $("strength").value + "%";
 }
 
 function setStatus(text, cls, spin) {
@@ -495,7 +512,9 @@ function showResult(r) {
     const base = f.split("/").pop();
     const variant = (base.match(/ - (\w+)\.wav$/) || [])[1];
     const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : base;
-    const meta = variant === "stage" ? "body boost capped, for feedback" : "200 ms · 48 kHz · 24-bit";
+    const sh = r.stage_shaping || {};
+    const extras = [sh.notch_hz ? `${sh.notch_db} dB notch at ${Math.round(sh.notch_hz)} Hz` : "", sh.low_cut_hz ? `low-cut ${sh.low_cut_hz} Hz` : ""].filter(Boolean);
+    const meta = variant === "stage" ? ["body boost capped", ...extras].join(" · ") : "200 ms · 48 kHz · 24-bit";
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";
@@ -503,6 +522,8 @@ function showResult(r) {
     ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
     : "";
   const fitted = Object.keys(r.peak_fit_hz || {});
+  if (r.suggested_notch_hz && !(r.stage_shaping || {}).notch_hz)
+    notes += `<p class="hint">Body resonance the IR boosts most: ${Math.round(r.suggested_notch_hz)} Hz. If the stage IR feeds back, turn on <b>Stage: body notch</b> in IR options.</p>`;
   if (fitted.length) notes += `<p class="hint">Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
   if (r.recording) notes += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
   if (r.warnings.length) notes += `<details><summary>${r.warnings.length} note${r.warnings.length === 1 ? "" : "s"} about the recording</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
@@ -1001,7 +1022,8 @@ function wire() {
   $("clear").onclick = () => { nameTouched = false; $("name").value = ""; api.clear().then(render); };
   $("changeOut").onclick = () => api.browse_output().then(render);
   $("name").addEventListener("input", () => { nameTouched = $("name").value.trim() !== ""; });
-  for (const id of ["low_cut_on", "quack_on", "air_on"]) $(id).addEventListener("change", syncEnabled);
+  for (const id of ["low_cut_on", "quack_on", "air_on", "stage", "stage_notch_on", "stage_low_cut_on"]) $(id).addEventListener("change", syncEnabled);
+  $("strength").addEventListener("input", syncEnabled);
   $("make").onclick = async () => {
     $("log").textContent = "";
     $("result").classList.add("hidden");
