@@ -155,7 +155,7 @@ class PedalIrOptions:
     air_db: float | None = None
     air_hz: float | None = None
     keep_level: bool = True  # treble all-pass instead of scaling when the peak would clip
-    check_holdout: bool = True  # score on the last quarter before training on everything
+    check_holdout: bool = True  # score on a quarter held out in slices before training on everything
     holdout_fraction: float = 0.25
     min_holdout_s: float = 15.0
 
@@ -185,45 +185,52 @@ def _safe_name(s: str) -> str:
     return s or "profile"
 
 
-def _split(take: Take, fraction: float) -> tuple[Take, Take]:
-    from .audio import Signal
+def _interleave(n: int, sr: int, fraction: float, block_s: float = 2.0) -> np.ndarray:
+    """Mask of held-out samples: one ``block_s`` block in every ``block_s / fraction``.
 
-    n = min(len(take.pickup.data), len(take.mic.data))
-    cut = int(n * (1 - fraction))
-
-    def part(s: Signal, a: int, b: int) -> Signal:
-        return Signal(s.data[a:b], s.sample_rate, s.source, s.channel, s.sha256)
-
-    return (Take(part(take.pickup, 0, cut), part(take.mic, 0, cut)),
-            Take(part(take.pickup, cut, n), part(take.mic, cut, n)))
+    Spreading the held-out audio through the take samples every kind of playing
+    in the script, instead of only whatever happens to come last.
+    """
+    block = max(int(block_s * sr), 1)
+    period = max(int(round(block / fraction)), block + 1)
+    pos = np.arange(n) % period
+    start = (period - block) // 2
+    return (pos >= start) & (pos < start + block)
 
 
 def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None]) -> dict | None:
     from .align import apply_alignment, estimate_alignment
+    from .audio import Signal
 
     dur = min(take.pickup.duration_s, take.mic.duration_s)
     if dur * opts.holdout_fraction < opts.min_holdout_s:
         log(f"quality check skipped: the take is {dur:.0f} s; it needs at least "
             f"{opts.min_holdout_s / opts.holdout_fraction:.0f} s to hold some back")
         return None
-    tr, ho = _split(take, opts.holdout_fraction)
-    log(f"quality check: training on the first {tr.pickup.duration_s:.0f} s, "
-        f"scoring on the last {ho.pickup.duration_s:.0f} s at pedal length")
+    sr = take.pickup.sample_rate
+    n = min(len(take.pickup.data), len(take.mic.data))
+    x = take.pickup.data[:n]
+    al = estimate_alignment(x, take.mic.data[:n], sr)
+    mic = apply_alignment(take.mic.data[:n], al)[:n]
+    held = _interleave(n, sr, opts.holdout_fraction)
+
+    def sig(d: np.ndarray, like: Signal) -> Signal:
+        return Signal(np.ascontiguousarray(d), sr, like.source, like.channel, like.sha256)
+
+    tr = Take(sig(x[~held], take.pickup), sig(mic[~held], take.mic))
+    log(f"quality check: training on {np.count_nonzero(~held) / sr:.0f} s and scoring on "
+        f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take, at pedal length")
     prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
-    h, b, _ = profile_at_rate(prof, ho.pickup.sample_rate, allow_resample=True, voicing=opts.voicing())
-    h, _ = truncate_ir(h, opts.taps, ho.pickup.sample_rate)
-    sr = ho.pickup.sample_rate
-    x = ho.pickup.data
-    al = estimate_alignment(x, ho.mic.data, sr)
-    mic = apply_alignment(ho.mic.data, al)
-    n = min(len(x), len(mic))
-    x, mic = x[:n], mic[:n]
-    out = {"raw_pickup": compare(x, mic, sr, gate=x)["lsd_db"],
-           "pedal_ir": compare(convolve(x, h), mic, sr, gate=x)["lsd_db"]}
+    h, b, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
+    h, _ = truncate_ir(h, opts.taps, sr)
+    # filter the whole take, then cut out the held-out slices, so no filter tail crosses a slice edge
+    xs, ms = x[held], mic[held]
+    out = {"raw_pickup": compare(xs, ms, sr, gate=xs)["lsd_db"],
+           "pedal_ir": compare(convolve(x, h)[:n][held], ms, sr, gate=xs)["lsd_db"]}
     if b is not None:
-        out["fitted_eq"] = compare(convolve(x, b), mic, sr, gate=x)["lsd_db"]
+        out["fitted_eq"] = compare(convolve(x, b)[:n][held], ms, sr, gate=xs)["lsd_db"]
     out = {k: round(float(v), 2) for k, v in out.items()}
-    out["heldout_seconds"] = round(n / sr, 1)
+    out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
     return out
 
 
@@ -335,8 +342,8 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
         lines += ["Make-up gain", "  None needed: the IRs are at the trained level (processed as loud as the pickup).", ""]
     if r.check:
         c = r.check
-        lines += ["Quality check (log-spectral distance to the mic on the last "
-                  f"{c['heldout_seconds']:.0f} s, held out; lower is closer)",
+        lines += ["Quality check (log-spectral distance to the mic on "
+                  f"{c['heldout_seconds']:.0f} s held out in short slices through the take; lower is closer)",
                   f"  raw pickup  {c['raw_pickup']:.2f} dB",
                   *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
                   f"  pedal IR    {c['pedal_ir']:.2f} dB", ""]
