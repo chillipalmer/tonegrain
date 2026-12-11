@@ -4,7 +4,8 @@ Primary success metric
 ----------------------
 ``lsd_db``: frame-wise log-spectral distance between a candidate signal and
 the held-out microphone recording, after loudness matching. Each frame's
-spectrum is summarised in 1/6-octave bands from 50 Hz to 16 kHz (finer than
+spectrum is summarised in 1/6-octave bands from 50 Hz to 16 kHz (``fmin`` moves
+the bottom lower for instruments that reach below a guitar; finer than
 the 1/3-octave EQ baseline so the metric can see resonances, coarse enough to
 ignore noise between harmonics). Only active frames (within 50 dB of the
 loudest frame) count, and only bands where the microphone has long-term content
@@ -56,11 +57,11 @@ def level_match(x: np.ndarray, ref: np.ndarray, sample_rate: int = 48000,
     return x * g, float(20 * np.log10(g + 1e-30))
 
 
-def _band_matrix(nfft: int, sample_rate: int) -> np.ndarray:
+def _band_matrix(nfft: int, sample_rate: int, fmin: float = BAND_FMIN) -> np.ndarray:
     f = np.fft.rfftfreq(nfft, 1.0 / sample_rate)
     fmax = min(BAND_FMAX, 0.45 * sample_rate)
-    n_bands = int(np.floor(np.log2(fmax / BAND_FMIN) * BANDS_PER_OCTAVE))
-    edges = BAND_FMIN * 2.0 ** (np.arange(n_bands + 1) / BANDS_PER_OCTAVE)
+    n_bands = int(np.floor(np.log2(fmax / fmin) * BANDS_PER_OCTAVE))
+    edges = fmin * 2.0 ** (np.arange(n_bands + 1) / BANDS_PER_OCTAVE)
     m = np.zeros((n_bands, len(f)))
     for i in range(n_bands):
         sel = (f >= edges[i]) & (f < edges[i + 1])
@@ -70,11 +71,12 @@ def _band_matrix(nfft: int, sample_rate: int) -> np.ndarray:
     return m
 
 
-def banded_stft_db(x: np.ndarray, sample_rate: int, nfft: int = 8192, hop: int = 2048) -> np.ndarray:
+def banded_stft_db(x: np.ndarray, sample_rate: int, nfft: int = 8192, hop: int = 2048,
+                   fmin: float = BAND_FMIN) -> np.ndarray:
     _, _, z = signal.stft(x, sample_rate, window="hann", nperseg=nfft, noverlap=nfft - hop,
                           boundary=None, padded=False)
     p = np.abs(z) ** 2
-    return 10 * np.log10(_band_matrix(nfft, sample_rate) @ p + 1e-20)  # (bands, frames)
+    return 10 * np.log10(_band_matrix(nfft, sample_rate, fmin) @ p + 1e-20)  # (bands, frames)
 
 
 #: Bands whose long-term level in the reference is further than this below its strongest band
@@ -90,22 +92,23 @@ def content_bands(r_db: np.ndarray, range_db: float = BAND_RANGE_DB) -> np.ndarr
     return lt > lt.max() - range_db
 
 
-def playing_frames(gate: np.ndarray, sample_rate: int, n_frames: int, range_db: float = 40.0) -> np.ndarray:
+def playing_frames(gate: np.ndarray, sample_rate: int, n_frames: int, range_db: float = 40.0,
+                   fmin: float = BAND_FMIN) -> np.ndarray:
     """Frames (same STFT grid as banded_stft_db) where the pickup is actually playing."""
-    g = banded_stft_db(gate, sample_rate)
+    g = banded_stft_db(gate, sample_rate, fmin=fmin)
     lv = 10 * np.log10(np.mean(10 ** (g / 10), axis=0) + 1e-30)[:n_frames]
     return lv > np.percentile(lv, 90) - range_db
 
 
 def log_spectral_distance(est: np.ndarray, ref: np.ndarray, sample_rate: int,
                           active_range_db: float = 50.0, band_range_db: float = BAND_RANGE_DB,
-                          gate: np.ndarray | None = None) -> float:
+                          gate: np.ndarray | None = None, fmin: float = BAND_FMIN) -> float:
     """Frame-wise LSD. ``gate`` (the pickup) restricts scoring to frames where it is playing,
     so microphone-only noise (bumps, rustle, room noise between pieces) is not scored."""
     n = min(len(est), len(ref))
-    e, r = banded_stft_db(est[:n], sample_rate), banded_stft_db(ref[:n], sample_rate)
+    e, r = banded_stft_db(est[:n], sample_rate, fmin=fmin), banded_stft_db(ref[:n], sample_rate, fmin=fmin)
     if gate is not None:  # drop non-playing frames first, so their noise can't decide which bands count
-        keep = playing_frames(gate[:n], sample_rate, r.shape[1])
+        keep = playing_frames(gate[:n], sample_rate, r.shape[1], fmin=fmin)
         e, r = e[:, keep], r[:, keep]
     bands = content_bands(r, band_range_db)
     e, r = e[bands], r[bands]
@@ -118,13 +121,14 @@ def log_spectral_distance(est: np.ndarray, ref: np.ndarray, sample_rate: int,
 
 
 def long_term_spectral_error(est: np.ndarray, ref: np.ndarray, sample_rate: int,
-                             band_range_db: float = BAND_RANGE_DB, gate: np.ndarray | None = None) -> float:
+                             band_range_db: float = BAND_RANGE_DB, gate: np.ndarray | None = None,
+                             fmin: float = BAND_FMIN) -> float:
     """RMS dB difference of long-term average spectra in 1/6-octave bands (playing frames only if gated)."""
     n = min(len(est), len(ref))
-    e = banded_stft_db(est[:n], sample_rate)
-    r = banded_stft_db(ref[:n], sample_rate)
+    e = banded_stft_db(est[:n], sample_rate, fmin=fmin)
+    r = banded_stft_db(ref[:n], sample_rate, fmin=fmin)
     if gate is not None:
-        keep = playing_frames(gate[:n], sample_rate, r.shape[1])
+        keep = playing_frames(gate[:n], sample_rate, r.shape[1], fmin=fmin)
         e, r = e[:, keep], r[:, keep]
     bands = content_bands(r, band_range_db)
     le = 10 * np.log10(np.mean(10 ** (e[bands] / 10), axis=1))
@@ -167,12 +171,16 @@ def filter_stats(h: np.ndarray, sample_rate: int) -> dict:
 
 
 def compare(candidate: np.ndarray, mic: np.ndarray, sample_rate: int,
-            band_range_db: float = BAND_RANGE_DB, gate: np.ndarray | None = None) -> dict:
-    """All metrics for one loudness-matched candidate against the microphone."""
+            band_range_db: float = BAND_RANGE_DB, gate: np.ndarray | None = None,
+            fmin: float = BAND_FMIN) -> dict:
+    """All metrics for one loudness-matched candidate against the microphone.
+
+    ``fmin`` is the bottom of the scored bands; lower it for instruments that reach below a guitar."""
     c, trim = level_match(candidate, mic, sample_rate, gate)
     return {
-        "lsd_db": round(log_spectral_distance(c, mic, sample_rate, band_range_db=band_range_db, gate=gate), 3),
-        "ltas_error_db": round(long_term_spectral_error(c, mic, sample_rate, band_range_db, gate), 3),
+        "lsd_db": round(log_spectral_distance(c, mic, sample_rate, band_range_db=band_range_db, gate=gate,
+                                               fmin=fmin), 3),
+        "ltas_error_db": round(long_term_spectral_error(c, mic, sample_rate, band_range_db, gate, fmin), 3),
         "aligned_snr_db": round(aligned_snr_db(c, mic, sample_rate), 3),
         "transient_corr": round(transient_correlation(c, mic, sample_rate), 4),
         "level_match_db": round(trim, 3),

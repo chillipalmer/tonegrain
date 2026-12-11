@@ -112,7 +112,7 @@ def test_level_check_through_the_app(tmp_path):
 
 def test_guided_take_makes_irs_and_keeps_the_raw_recording(tmp_path, monkeypatch):
     short = [capture.Step(1.0, "Stay quiet", "", silent=True), capture.Step(3.0, "Play", "")]
-    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0: short)
+    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0, styles=(): short)
     events, done = [], threading.Event()
 
     def notify(ev, data):
@@ -144,7 +144,7 @@ def test_guided_take_makes_irs_and_keeps_the_raw_recording(tmp_path, monkeypatch
 
 def test_take_name_uses_instrument_and_microphone(tmp_path, monkeypatch):
     short = [capture.Step(0.5, "Stay quiet", "", silent=True), capture.Step(0.5, "Play", "")]
-    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0: short)
+    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0, styles=(): short)
     api = AppApi(settings_file=tmp_path / "s.json")
     api._settings["output_dir"] = str(tmp_path / "irs")
     api._backend = FakeBackend()

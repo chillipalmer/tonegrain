@@ -56,6 +56,10 @@
   .opts { display: grid; grid-template-columns: 150px 1fr; gap: 9px 12px; align-items: center; }
   .opts .hint, .hint { color: var(--muted); font-size: 11.5px; }
   label { cursor: default; }
+  #instPanel select { font: inherit; }
+  #instPanel .styles label { margin-right: 10px; }
+  .tips { margin: 10px 0 0; padding: 0; list-style: none; }
+  .tips li { margin-top: 6px; font-size: 12px; line-height: 1.45; padding-left: 10px; border-left: 3px solid var(--accent); }
   input[type=checkbox], input[type=range] { accent-color: var(--accent); }
   input[type=text], input[type=number] { font: inherit; color: var(--text); background: var(--field);
           border: 1px solid var(--field-line); border-radius: 7px; padding: 4px 8px; }
@@ -243,6 +247,20 @@
 
 <div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
 
+<div class="panel" id="instPanel">
+  <div class="row">
+    <span>Instrument type</span><select id="preset"><option value="">Other (set below)</option></select>
+    <span>Lowest note</span><select id="lowest_hz"></select>
+    <span class="styles">Played:
+      <label><input type="checkbox" id="style_plucked" checked> plucked</label>
+      <label><input type="checkbox" id="style_strummed" checked> strummed</label>
+      <label><input type="checkbox" id="style_bowed"> bowed</label>
+      <label><input type="checkbox" id="style_percussive"> percussive</label></span>
+  </div>
+  <p class="hint" id="instHint">The lowest note sets the low-frequency limits; the playing styles choose what the guided take asks for.</p>
+  <ul class="tips" id="instTips"></ul>
+</div>
+
 <div class="panel" id="recordMode">
   <div class="steps"><div id="st1" class="on">Inputs</div><div id="st2">Levels</div><div id="st3">Record</div><div id="st4">Done</div></div>
 
@@ -279,7 +297,7 @@
     </div>
     <div class="row center"><button class="primary" id="useInputs">Use these inputs</button></div>
     <p class="hint center">Write on the label to name the take; it's saved in the profile and remembered for next time.</p>
-    <p class="hint center" id="roomHint"><b>Keep the room out of it.</b> Put the mic 20–40 cm away, pointed where the neck meets the body. Sit at least a metre from walls, windows and bare tables, with a rug or soft furniture nearby. A cardioid mic hears less of the room than an omni.</p>
+    <p class="hint center" id="roomHint"><b>Keep the room out of it.</b> Put the mic 20–40 cm away (30–50 cm for a big instrument such as a double bass or cello), pointed at the part of the body that sounds most natural to you. Sit at least a metre from walls, windows and bare tables, with a rug or soft furniture nearby. A cardioid mic hears less of the room than an omni.</p>
     <p class="hint center" id="listenHint"></p>
     <p class="hint center" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
   </div>
@@ -287,7 +305,7 @@
   <div id="recLevels" class="hidden">
     <svg class="vu" id="vu" viewBox="0 0 560 330" aria-label="Peak levels"></svg>
     <ul class="adv" id="advice"></ul>
-    <p class="hint center" id="lvlStatus">Press Check levels, then play your loudest for 10 seconds: hard strums and hard single notes.</p>
+    <p class="hint center" id="lvlStatus">Press Check levels, then play your loudest for 10 seconds, in every way you play live: hard single notes, chords, bowing or slaps.</p>
     <div class="row center" style="margin-top:10px">
       <button class="primary" id="checkLevels">Check levels</button>
     </div>
@@ -349,7 +367,7 @@
   <div id="libList"></div>
   <div id="libDetail" class="hidden">
     <div class="libbar">
-      <textarea id="libNotes" placeholder="Notes: mic position, strings, room, what you thought…"></textarea>
+      <textarea id="libNotes" placeholder="Notes: mic position, strings or setup, room, what you thought…"></textarea>
       <div style="display:flex; flex-direction:column; gap:6px">
         <button id="libFav">★ Mark as on my pedal</button>
         <button id="libRemake" class="primary">Remake with IR options below</button>
@@ -367,7 +385,7 @@
     <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
     <label><input type="checkbox" id="stage" checked> Stage IR</label>
-    <span class="hint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
+    <span class="hint" id="stageHint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
 
     <label for="strength">Correction strength</label>
     <div class="row"><input type="range" id="strength" min="0" max="150" step="5" value="100" style="width:180px">
@@ -376,7 +394,7 @@
     <label><input type="checkbox" id="stage_notch_on"> Stage: body notch</label>
     <div class="row"><input type="number" id="stage_notch_db" value="6" min="1" max="18" step="1"> dB at
       <input type="number" id="stage_notch_hz" placeholder="auto" min="50" max="1000" step="1"> Hz
-      <span class="hint">a narrow cut at the body boom that feeds back first; leave Hz empty to find it from the take</span></div>
+      <span class="hint">a narrow cut at the body resonance that feeds back first; leave Hz empty to find it from the take</span></div>
 
     <label><input type="checkbox" id="stage_low_cut_on"> Stage: low-cut</label>
     <div class="row"><input type="number" id="stage_low_cut_hz" value="100" min="20" max="400" step="5"> Hz
@@ -416,7 +434,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -566,7 +584,7 @@ function showResult(r) {
   if (rest.length) notes += `<details><summary>${rest.length} note${rest.length === 1 ? "" : "s"} about the recording</summary><ul>${rest.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
-    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body boom feeds back.</div>
+    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body resonance feeds back.</div>
     <div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div>
     <div class="resnotes">${notes}</div>
     <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
@@ -813,6 +831,58 @@ const Lib = {
 const VU = { cx: 280, cy: 300, lo: -40, hi: 0 };
 VU.angle = db => (-0.42 * Math.PI) + 0.84 * Math.PI * ((Math.max(VU.lo, Math.min(VU.hi + 1, db)) - VU.lo) / (VU.hi - VU.lo));
 
+// the instrument: a preset just fills in the lowest note and the playing styles; the limits follow from those
+const Inst = {
+  api: null, presets: [], STYLES: ["plucked", "strummed", "bowed", "percussive"],
+
+  async wire(api) {
+    this.api = api;
+    const c = await api.instrument_choices();
+    this.presets = c.presets;
+    $("preset").innerHTML += c.presets.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
+    $("lowest_hz").innerHTML = c.notes.map(n => `<option value="${n.hz}">${n.name} · ${n.hz < 100 ? n.hz.toFixed(1) : Math.round(n.hz)} Hz</option>`).join("");
+    $("lowest_hz").value = String(c.presets[0].lowest_hz);
+    $("preset").onchange = () => this.choosePreset();
+    $("lowest_hz").onchange = () => { this.matchPreset(); this.refresh(true); };
+    for (const s of this.STYLES) $("style_" + s).onchange = () => { this.matchPreset(); this.refresh(false); };
+  },
+
+  styles() { return this.STYLES.filter(s => $("style_" + s).checked); },
+
+  choosePreset() {
+    const p = this.presets.find(x => x.key === $("preset").value);
+    if (!p) return;
+    $("lowest_hz").value = String(p.lowest_hz);
+    for (const s of this.STYLES) $("style_" + s).checked = p.styles.includes(s);
+    this.refresh(true);
+  },
+
+  // a hand-changed note or style that no longer fits the preset turns it to Other
+  matchPreset() {
+    const st = this.styles().join(","), lo = Number($("lowest_hz").value);
+    const p = this.presets.find(x => Math.abs(x.lowest_hz - lo) < 0.05 && [...x.styles].sort().join(",") === [...st.split(",")].sort().join(","));
+    $("preset").value = p ? p.key : "";
+  },
+
+  // newNote: the lowest note changed, so the low-cut suggestions follow it
+  async refresh(newNote) {
+    if (!this.api) return;
+    if (!this.styles().length) $("style_plucked").checked = true;
+    const r = await this.api.instrument_info(readOptions());
+    if (!r.ok) { $("instTips").innerHTML = `<li>${esc(r.error)}</li>`; return; }
+    $("instTips").innerHTML = r.tips.map(t => `<li><b>${esc(t.title)}</b> ${esc(t.text)}</li>`).join("");
+    const [lo, hi] = r.stage_band_hz;
+    $("stageHint").textContent = `also make a version with the ${Math.round(lo)}–${Math.round(hi)} Hz boost capped at +3 dB, for feedback resistance`;
+    if (newNote) {
+      $("low_cut_hz").value = r.low_cut_hz;
+      $("stage_low_cut_hz").value = Math.max(r.low_cut_hz, Math.min(100, Math.round(1.25 * r.lowest_hz / 5) * 5));
+    }
+    $("roomHint").innerHTML = r.lowest_hz < 70
+      ? "<b>Keep the room out of it.</b> Put the mic 30–50 cm away, pointed at the body. Sit at least a metre from walls, windows and bare tables, out of the corners, with a rug or soft furniture nearby."
+      : "<b>Keep the room out of it.</b> Put the mic 20–40 cm away, pointed at the part of the body that sounds most natural to you. Sit at least a metre from walls, windows and bare tables, with a rug or soft furniture nearby. A cardioid mic hears less of the room than an omni.";
+  },
+};
+
 const ROS = { cx: 220, cy: 220, a0: -0.8 * Math.PI, a1: 0.8 * Math.PI, ri: 166, ro: 190, n: 0 };
 
 const rec = {
@@ -844,6 +914,7 @@ const rec = {
     $("recordMode").classList.toggle("hidden", m !== "rec");
     $("filesMode").classList.toggle("hidden", m !== "files");
     $("libraryMode").classList.toggle("hidden", m !== "library");
+    $("instPanel").classList.toggle("hidden", m === "library");
     Listen.stop();
     if (m === "library") Lib.load();
     $("make").classList.toggle("hidden", m !== "files");
@@ -1146,7 +1217,7 @@ function wire() {
     const r = await api.make(readOptions());
     if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
   };
-  api.state().then(st => { applyOptions(st.options || {}); render(st); });
+  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.refresh(false); render(st); });
   rec.wire(api);
 }
 

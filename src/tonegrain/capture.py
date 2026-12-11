@@ -50,29 +50,78 @@ class Step:
     detail: str
     silent: bool = False
     kind: str = "play"   # noise, play, ring, still or topup
+    technique: str = ""  # "plucked" or "bowed" for a step that is one technique only; "" for mixed or silent
 
 
-def playing_script(minutes: float = 1.0) -> list[Step]:
+BASE_PLAYING_SECONDS = 88.0  # playing time per "minute" of script for one technique family
+BOTH_FAMILIES_FACTOR = 1.35  # plucked and bowed both: a bit longer, so each still gets settled steps
+
+
+def playing_script(minutes: float = 1.0, styles: tuple[str, ...] | list[str] = ("plucked", "strummed")) -> list[Step]:
     """What to play, in order. Follows the capture guide's mix of techniques and dynamics.
 
-    Starts with silence for the noise floor and ends with a long ring-out.
-    Playing steps scale with ``minutes`` (about 1 minute of playing by
-    default); each is long enough to settle into rather than rush.
+    ``styles`` (any of plucked, strummed, bowed, percussive) chooses the steps:
+    plucked and strummed instruments get single notes, chords, fingerpicking and
+    tone positions; bowed ones get long notes, bow positions and short strokes;
+    percussive playing adds slaps and taps. Starts with silence for the noise
+    floor and ends with a long ring-out. Playing steps scale with ``minutes``
+    (about 1 minute of playing by default, a little longer when the instrument
+    is both plucked and bowed); each is long enough to settle into rather than
+    rush.
     """
-    s = max(0.5, float(minutes))
+    st = set(styles) or {"plucked"}
+    plucks, strums, bows, perc = "plucked" in st, "strummed" in st, "bowed" in st, "percussive" in st
+    if not (plucks or strums or bows):  # percussive only: play it as a plucked instrument with slaps
+        plucks = True
+    picked = plucks or strums
+    P = "plucked"
+    play: list[Step] = []
+    if picked:
+        if strums:
+            play += [Step(10, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck.", technique=P),
+                     Step(10, "Single notes, loud", "Now play single notes hard with a pick if you have one, high to low, open strings and up the neck.", technique=P),
+                     Step(10, "Chords, soft", "Strum chords softly with your fingers, in a few positions.", technique=P),
+                     Step(10, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one).", technique=P)]
+        else:
+            play += [Step(10, "Plucked notes, soft", "Pluck single notes gently, from your lowest note up the neck.", technique=P),
+                     Step(10, "Plucked notes, loud", "Now pluck hard, high to low, open strings and up the neck, at your loudest.", technique=P)]
+        if plucks:
+            play.append(Step(8, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics.", technique=P)
+                        if strums else
+                        Step(8, "Lines and melody", "Melodies, arpeggios and walking lines across all strings, mixed dynamics.", technique=P))
+        how = "pick and strum" if strums else "pluck"
+        play += [Step(10, "Near the bridge", (f"With a pick if you have one, {how} right by the bridge" if strums else
+                                              "Pluck close to the bridge") + ": bright and twangy.", technique=P),
+                 Step(10, "Over the neck", f"Now {how} over the end of the neck, where it meets the body: round and warm.",
+                      technique=P)]
+    if bows:
+        B = "bowed"
+        play += [Step(10, "Long bowed notes, soft", "Slow, full bows on single notes, softly, from your lowest note upwards.", technique=B),
+                 Step(10, "Long bowed notes, loud", "Long notes with plenty of weight in the bow, at your loudest, low to high.", technique=B),
+                 Step(10, "Bowing near the bridge", "Bow close to the bridge: bright and edgy.", technique=B),
+                 Step(10, "Bowing over the fingerboard", "Now bow over the end of the fingerboard: soft and round.", technique=B),
+                 Step(8, "Short strokes", "Short, accented strokes, string crossings and a few double stops.", technique=B)]
+    if picked:
+        play.append(Step(8, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."))
+    elif perc:
+        play.append(Step(8, "Harmonics and percussion", "A few harmonics, and any slaps, taps or col legno you use live."))
+    else:
+        play.append(Step(8, "Harmonics", "A few harmonics, and some quiet, delicate playing."))
+    if perc and picked:
+        play.append(Step(8, "Slaps and taps", "The slaps, taps and percussive hits you use live, soft and loud."))
+    end = "End on a full chord." if strums else "End on a long, full note."
+    play.append(Step(12, "Play like on stage",
+                     "A bit of a song, at the dynamics you play live" + (", bowed and plucked. " if picked and bows else ". ")
+                     + end))
+
+    target = BASE_PLAYING_SECONDS * max(0.5, float(minutes)) * (BOTH_FAMILIES_FACTOR if picked and bows else 1.0)
+    k = target / sum(x.seconds for x in play)
+    play = [Step(x.seconds * k, x.title, x.detail, x.silent, x.kind, x.technique) for x in play]
     return [
-        Step(6, "Stay quiet", "Hands still, strings muted lightly. Measuring the noise floor.", silent=True,
+        Step(6, "Stay quiet", "Hands still, the instrument muted lightly. Measuring the noise floor.", silent=True,
              kind="noise"),
-        Step(10 * s, "Single notes, soft", "Pick single notes gently, from the lowest string up the neck."),
-        Step(10 * s, "Single notes, loud", "Now play single notes hard with a pick if you have one, high to low, open strings and up the neck."),
-        Step(10 * s, "Chords, soft", "Strum chords softly with your fingers, in a few positions."),
-        Step(10 * s, "Chords, loud", "Strum hard, the way you do at your loudest (with a pick if you use one)."),
-        Step(8 * s, "Fingerpicking", "Arpeggios and melody across all strings, mixed dynamics."),
-        Step(10 * s, "Near the bridge", "With a pick if you have one, pick and strum right by the bridge: bright and twangy."),
-        Step(10 * s, "Over the neck", "Now pick and strum over the end of the neck, where it meets the body: round and warm."),
-        Step(8 * s, "Muted, harmonics, percussion", "Muted notes, a few harmonics, and any slaps or taps you use live."),
-        Step(12 * s, "Play like on stage", "A bit of a song, at the dynamics you play live. End on a full chord."),
-        Step(8, "Let it ring", "Let the last chord ring out completely. Don't touch the strings.", kind="ring"),
+        *play,
+        Step(8, "Let it ring", "Let the last note or chord ring out completely. Don't touch the instrument.", kind="ring"),
         Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True, kind="still"),
     ]
 
@@ -458,12 +507,12 @@ class ScriptRun:
     Meanwhile every playing frame feeds a :class:`~tonegrain.coverage.BandCoverage`.
     Before the ring-out, if some frequency bands are still unsettled, up to
     two short top-up steps are added that ask for the kind of playing that
-    feeds them (low notes, mid-neck notes, bright picking, crisp strums). A
+    feeds them (low notes, mid-range notes, bright high notes, crisp attacks). A
     top-up ends as soon as everything is learned.
     """
 
     def __init__(self, recorder: Recorder, steps: list[Step], clock=time.monotonic, sleep=time.sleep,
-                 rate: int | None = None):
+                 rate: int | None = None, coverage_low_hz: float | None = None):
         self.recorder, self.steps = recorder, steps
         self.rate = rate or recorder.session.rate
         self._clock, self._sleep = clock, sleep
@@ -481,7 +530,7 @@ class ScriptRun:
         self._active_frames = 0
         self.step_report: list[dict] = []
         self.steps = list(steps)
-        self.coverage = BandCoverage(self.rate)
+        self.coverage = BandCoverage(self.rate, *(() if coverage_low_hz is None else (coverage_low_hz,)))
         self.topups = 0
 
     @property
@@ -513,7 +562,8 @@ class ScriptRun:
     def _advance(self, now: float) -> None:
         st = self.steps[self.index]
         cov = self.coverage.summary()
-        self.step_report.append({"title": st.title, "kind": st.kind, "seconds": round(now - self._step_t0, 1),
+        self.step_report.append({"title": st.title, "kind": st.kind, "technique": st.technique,
+                                 "seconds": round(now - self._step_t0, 1),
                                  "active_seconds": round(self._active_frames / self.rate, 1),
                                  "extended": self._extended,
                                  "bands_learned": f"{cov['learned']}/{cov['needed']}"})
@@ -530,7 +580,7 @@ class ScriptRun:
             if region is not None:
                 self.topups += 1
                 self.steps.insert(self.index, Step(TOPUP_SECONDS, region.title,
-                                                   region.detail + " End on a full chord.", kind="topup"))
+                                                   region.detail + " End on a long note or full chord.", kind="topup"))
 
     def _run(self) -> None:
         while not self._cancel.is_set() and self.index < len(self.steps):

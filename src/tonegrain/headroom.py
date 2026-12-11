@@ -81,5 +81,5 @@ def advice(r: dict) -> str:
             "behind the mic's" + (f", more on one side of the waveform ({r['asymmetry_db']:.1f} dB)"
                                   if r["asymmetry_db"] >= ASYM_WARN_DB else "")
             + ". That is the instrument's own preamp running out of headroom (the interface isn't clipping). "
-            "Try a fresh battery, or turn the guitar's volume down a little and add gain on the interface "
+            "Try a fresh battery, or turn the instrument's volume down a little and add gain on the interface "
             "instead, then record again: IRs learn the flattened peaks along with the tone.")

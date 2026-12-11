@@ -136,7 +136,7 @@ def test_app_listens_and_morphs_during_a_take(tmp_path, monkeypatch):
 
     short = [capture.Step(1.0, "Stay quiet", "", silent=True, kind="noise"),
              capture.Step(9.0, "Play", ""), capture.Step(0.5, "ring", "", kind="ring")]
-    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0: short)
+    monkeypatch.setattr(capture, "playing_script", lambda minutes=1.0, styles=(): short)
     monkeypatch.setattr(mon.MorphLearner, "UPDATE_SECONDS", 1.0)
     monkeypatch.setattr(mon.MorphLearner, "MIN_ACTIVE_SECONDS", 2.0)
     monkeypatch.setattr(capture, "MAX_TOPUPS", 0)

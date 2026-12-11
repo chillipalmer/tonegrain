@@ -28,6 +28,7 @@ import numpy as np
 from . import __version__
 from .audio import OUTPUT_CEILING_DBFS, STANDARD_RATE, write_wav
 from .fir import frequency_response_db
+from .instrument import InstrumentSetup
 from .metrics import compare
 from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
 from .profile import SUFFIX
@@ -101,11 +102,11 @@ def pair_files(paths: list[str | Path]) -> tuple[Path, Path]:
 # ---------------------------------------------------------------- truncation
 
 
-def truncate_ir(h: np.ndarray, taps: int, sample_rate: int) -> tuple[np.ndarray, dict]:
+def truncate_ir(h: np.ndarray, taps: int, sample_rate: int, fmin: float = 40.0) -> tuple[np.ndarray, dict]:
     """Shorten ``h`` to exactly ``taps`` samples with a half-Hann fade over the last eighth.
 
     A shorter filter is zero-padded. Returns the IR and its response error
-    against the full filter (RMS and worst case, 40 Hz to 16 kHz).
+    against the full filter (RMS and worst case, ``fmin`` to 16 kHz).
     """
     h = np.asarray(h, dtype=np.float64)
     if len(h) <= taps:
@@ -115,7 +116,7 @@ def truncate_ir(h: np.ndarray, taps: int, sample_rate: int) -> tuple[np.ndarray,
     fade = max(taps // 8, 1)
     out = h[:taps].copy()
     out[-fade:] *= np.hanning(2 * fade)[fade:]
-    grid = np.geomspace(40.0, min(16000.0, 0.45 * sample_rate), 400)
+    grid = np.geomspace(fmin, min(16000.0, 0.45 * sample_rate), 400)
     err = frequency_response_db(out, grid, sample_rate) - frequency_response_db(h, grid, sample_rate)
     i = int(np.argmax(np.abs(err)))
     return out, {"rms_db": round(float(np.sqrt(np.mean(err**2))), 3), "worst_db": round(float(err[i]), 2),
@@ -180,6 +181,7 @@ class PedalIrOptions:
     holdout_fraction: float = 0.25
     min_holdout_s: float = 15.0
     check_take: tuple[str, str] | None = None  # (pickup, mic) of another take: score the written WAVs on it
+    setup: InstrumentSetup = field(default_factory=InstrumentSetup)  # lowest note and playing styles
 
     def voicing(self) -> Voicing:
         return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz, self.strength)
@@ -188,8 +190,16 @@ class PedalIrOptions:
         return StageShaping(notch_hz if self.stage_notch else None, self.stage_notch_db, self.stage_notch_q,
                             self.stage_low_cut_hz)
 
+    @property
+    def score_fmin(self) -> float:
+        return self.setup.limits.score_fmin_hz
+
     def train_settings(self) -> TrainSettings:
         s = TrainSettings()
+        lim = self.setup.limits
+        s.estimate.fmin_hz = lim.fmin_hz
+        s.estimate.reference_band_hz = (lim.fmin_hz, s.estimate.reference_band_hz[1])
+        s.estimate.stage_band_hz = lim.stage_band_hz
         if self.low_cut_hz:
             s.estimate.lowcut_hz = float(self.low_cut_hz)
         return s
@@ -238,7 +248,7 @@ def _dilate(mask: np.ndarray, width: int) -> np.ndarray:
     return (c[np.minimum(n, i + width + 1)] - c[np.maximum(0, i - width)]) > 0
 
 
-def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool) -> np.ndarray:
+def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool, fmin: float = 40.0) -> np.ndarray:
     """``h`` exactly as ``make_pedal_irs`` writes it: peak fit, truncation, scaling and 24-bit rounding.
 
     The shared studio/stage scale is replaced by this filter's own; the scale
@@ -251,7 +261,7 @@ def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool) ->
     ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
     if keep_level:
         h, _ = fit_peak(h, sample_rate, ceiling)
-    h, _ = truncate_ir(h, taps, sample_rate)
+    h, _ = truncate_ir(h, taps, sample_rate, fmin)
     h = h * min(1.0, ceiling / float(np.max(np.abs(h))) * (1 - 1e-9))
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "ir.wav"
@@ -260,7 +270,7 @@ def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool) ->
 
 
 def _length_scores(ir: np.ndarray, x: np.ndarray, mic: np.ndarray, sel: np.ndarray, sr: int,
-                   full_taps: int) -> list[dict]:
+                   full_taps: int, fmin: float) -> list[dict]:
     """Score the written IR as a loader plays it at shorter length settings (its first N ms, cut off)."""
     out = []
     for ms in SHORTER_MS:
@@ -269,7 +279,7 @@ def _length_scores(ir: np.ndarray, x: np.ndarray, mic: np.ndarray, sel: np.ndarr
             continue
         y = convolve(x, ir[:taps])[: len(x)]
         out.append({"ms": ms, "taps": taps,
-                    "lsd_db": round(float(compare(y[sel], mic[sel], sr, gate=x[sel])["lsd_db"]), 2)})
+                    "lsd_db": round(float(compare(y[sel], mic[sel], sr, gate=x[sel], fmin=fmin)["lsd_db"]), 2)})
     return out
 
 
@@ -305,15 +315,16 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None])
         f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take")
     prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
     h, b, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-    ir = _as_written(h, opts.taps, sr, opts.keep_level)
+    ir = _as_written(h, opts.taps, sr, opts.keep_level, opts.setup.limits.fmin_hz)
     # filter the whole take, then cut out the held-out slices, so no filter tail crosses a slice edge
     xs, ms = x[held], mic[held]
-    out = {"raw_pickup": compare(xs, ms, sr, gate=xs)["lsd_db"],
-           "pedal_ir": compare(convolve(x, ir)[:n][held], ms, sr, gate=xs)["lsd_db"]}
+    fmin = opts.score_fmin
+    out = {"raw_pickup": compare(xs, ms, sr, gate=xs, fmin=fmin)["lsd_db"],
+           "pedal_ir": compare(convolve(x, ir)[:n][held], ms, sr, gate=xs, fmin=fmin)["lsd_db"]}
     if b is not None:
-        out["fitted_eq"] = compare(convolve(x, b)[:n][held], ms, sr, gate=xs)["lsd_db"]
+        out["fitted_eq"] = compare(convolve(x, b)[:n][held], ms, sr, gate=xs, fmin=fmin)["lsd_db"]
     out = {k: round(float(v), 2) for k, v in out.items()}
-    out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps)
+    out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps, fmin)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
     out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
     return out
@@ -340,7 +351,7 @@ def _headroom_check(take: Take, pickup_path, log: Callable[[str], None]) -> dict
 
 
 def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str | Path,
-                  baseline: np.ndarray | None = None) -> dict:
+                  baseline: np.ndarray | None = None, fmin: float = 50.0) -> dict:
     """Score written IR files on a different take that none of them was trained on.
 
     ``irs`` maps a variant ("studio", "stage") to its WAV. ``baseline`` is the
@@ -356,17 +367,17 @@ def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str |
     x = take.pickup.data[:n]
     mic = apply_alignment(take.mic.data[:n], estimate_alignment(x, take.mic.data[:n], sr))[:n]
     out: dict = {"take": take_name(pickup_path), "seconds": round(n / sr, 1),
-                 "raw_pickup": round(float(compare(x, mic, sr, gate=x)["lsd_db"]), 2)}
+                 "raw_pickup": round(float(compare(x, mic, sr, gate=x, fmin=fmin)["lsd_db"]), 2)}
     if baseline is not None:
-        out["fitted_eq"] = round(float(compare(convolve(x, baseline)[:n], mic, sr, gate=x)["lsd_db"]), 2)
+        out["fitted_eq"] = round(float(compare(convolve(x, baseline)[:n], mic, sr, gate=x, fmin=fmin)["lsd_db"]), 2)
     everything = np.ones(n, dtype=bool)
     for variant, path in irs.items():
         ir, rate = sf.read(str(path), dtype="float64")
         if rate != sr:
             raise ValueError(f"the other take is {sr} Hz but the IRs are {rate} Hz")
-        out[variant] = round(float(compare(convolve(x, ir)[:n], mic, sr, gate=x)["lsd_db"]), 2)
+        out[variant] = round(float(compare(convolve(x, ir)[:n], mic, sr, gate=x, fmin=fmin)["lsd_db"]), 2)
         if variant == "studio":
-            out["shorter"] = _length_scores(ir, x, mic, everything, sr, len(ir))
+            out["shorter"] = _length_scores(ir, x, mic, everything, sr, len(ir), fmin)
     return out
 
 
@@ -412,7 +423,10 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         msgs.append(m)
         log(m)
 
-    profiles = train([take], opts.train_settings(), name, {"source": "make-irs", **({"instrument": opts.instrument} if opts.instrument else {}),
+    log(f"instrument: lowest note {opts.setup.lowest_name} ({opts.setup.lowest_hz:.1f} Hz), "
+        f"played {', '.join(opts.setup.styles)}")
+    profiles = train([take], opts.train_settings(), name, {"source": "make-irs", "instrument_setup": opts.setup.to_dict(),
+                                                   **({"instrument": opts.instrument} if opts.instrument else {}),
                                                    **({"microphone": opts.microphone} if opts.microphone else {})}, variants, log=tlog)
     result.warnings += [m[len("warning: "):] for m in msgs if m.startswith("warning: ")]
 
@@ -420,7 +434,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
     studio = next(p for p in profiles if p.variant == "studio")
     h_studio = profile_at_rate(studio, sr, allow_resample=True, voicing=voicing)[0]
-    hz = suggest_notch_hz(h_studio, sr)
+    hz = suggest_notch_hz(h_studio, sr, *opts.setup.limits.notch_search_hz)
     result.suggested_notch_hz = round(hz, 1) if hz else None
     if hz:
         log(f"body resonance the IR boosts most: {hz:.0f} Hz")
@@ -443,7 +457,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
             result.peak_fit_hz[p.variant] = round(fc)
             log(f"{p.variant}: peak brought under full scale with a {fc / 1000:.1f} kHz all-pass "
                 "(magnitude unchanged, no level loss)")
-        irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate)
+        irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate, opts.setup.limits.fmin_hz)
         p.save(out_dir / f"{name}{'' if p.variant == 'studio' else '.stage'}{SUFFIX}")
 
     # one common scale, only if still needed, so both IRs fit the fixed-point ceiling and stay level-matched
@@ -466,7 +480,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
             studio = next(p for p in profiles if p.variant == "studio")
             base = profile_at_rate(studio, opts.rate, allow_resample=True, voicing=voicing)[1]
             wavs = {v: out_dir / f"{name} - {v}.wav" for v in irs}
-            result.cross_check = check_on_take(wavs, other_p, other_m, base)
+            result.cross_check = check_on_take(wavs, other_p, other_m, base, opts.score_fmin)
             c = result.cross_check
             log(f"on take {c['take']}: raw pickup {c['raw_pickup']:.2f} dB"
                 + (f", fitted EQ {c['fitted_eq']:.2f} dB" if "fitted_eq" in c else "")
@@ -479,7 +493,8 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     (out_dir / f"{name} - settings.json").write_text(json.dumps({
         "tonegrain_version": __version__, "pickup": Path(pickup_path).name, "mic": Path(mic_path).name,
         "pickup_path": str(Path(pickup_path).resolve()), "mic_path": str(Path(mic_path).resolve()),
-        "options": {k: v for k, v in asdict(opts).items() if v is not None},
+        "options": {k: v for k, v in asdict(opts).items() if v is not None and k != "setup"},
+        "instrument_setup": opts.setup.to_dict(),
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
         "suggested_notch_hz": result.suggested_notch_hz, "pickup_headroom": result.headroom, "stage_shaping": result.stage_shaping,
@@ -493,10 +508,12 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
     lines = [f"{name}: impulse responses for a hardware IR loader", "",
              f"Made from {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic).",
              *([f"Instrument: {opts.instrument}"] if opts.instrument else []),
-             *([f"Microphone: {opts.microphone}"] if opts.microphone else []), "",
+             *([f"Microphone: {opts.microphone}"] if opts.microphone else []),
+             f"Lowest note: {opts.setup.lowest_name} ({opts.setup.lowest_hz:.1f} Hz); played {', '.join(opts.setup.styles)}", "",
              "Files",
              f"  {name} - studio.wav   full correction",
-             f"  {name} - stage.wav    boost between 80 and 250 Hz capped at +3 dB, for feedback resistance"
+             f"  {name} - stage.wav    boost between {opts.setup.limits.stage_band_hz[0]:g} and "
+             f"{opts.setup.limits.stage_band_hz[1]:g} Hz capped at +3 dB, for feedback resistance"
              if opts.stage else "", "",
              f"Format: WAV, 24-bit, {opts.rate} Hz, exactly {opts.taps} samples "
              f"({1000 * opts.taps / opts.rate:.0f} ms), minimum phase (no added delay).", "",
