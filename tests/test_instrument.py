@@ -106,3 +106,21 @@ def test_app_reads_the_setup_from_its_options():
     s = AppApi.setup_from({"lowest_hz": "41.2", "style_plucked": True, "style_strummed": False, "style_bowed": True})
     assert s.lowest_name == "E1" and s.styles == ("plucked", "bowed")
     assert AppApi.options_from({"lowest_hz": "E1"}).setup.limits.fmin_hz < 40
+
+
+def test_ir_lengths_have_latency_and_guidance():
+    from tonegrain.irpack import IR_LENGTHS_MS, length_guide, loader_latency_ms, taps_for_ms
+
+    assert loader_latency_ms(40) == 2.2 and loader_latency_ms(200) == 4.8
+    lats = [length_guide(ms)["latency_ms"] for ms in IR_LENGTHS_MS]
+    assert lats == sorted(lats) and lats[0] >= 1.0
+    assert taps_for_ms(500) == 24000
+    assert PedalIrOptions(taps=taps_for_ms(500)).train_settings().fir.taps == 32768
+    assert PedalIrOptions().train_settings().fir.taps == TrainSettings().fir.taps
+
+
+def test_app_reads_the_ir_length():
+    from tonegrain.app.api import AppApi
+
+    assert AppApi.options_from({}).taps == 9600
+    assert AppApi.options_from({"ir_ms": "40"}).taps == 1920

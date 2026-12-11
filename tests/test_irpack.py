@@ -75,7 +75,7 @@ def test_makeup_gain_restores_level_and_is_shared(pedal_run):
 def test_quality_check_and_notes(pedal_run):
     c = pedal_run.check
     assert c and c["pedal_ir"] < c["raw_pickup"]
-    assert [s["ms"] for s in c["shorter"]] == [100, 40]
+    assert [s["ms"] for s in c["shorter"]] == [100, 40, 20]
     notes = (pedal_run.out_dir / "05 - notes.txt").read_text()
     assert "9600 samples" in notes and "original offset" in notes
     assert "exported 24-bit WAV" in notes and "first  40 ms" in notes
