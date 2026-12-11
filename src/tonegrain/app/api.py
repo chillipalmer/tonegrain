@@ -598,6 +598,7 @@ class AppApi:
             "cross_check": r.cross_check,
             "peak_fit_hz": r.peak_fit_hz,
             "suggested_notch_hz": r.suggested_notch_hz,
+            "headroom": r.headroom,
             "stage_shaping": r.stage_shaping,
             "truncation": r.truncation,
             "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),

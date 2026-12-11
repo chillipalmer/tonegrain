@@ -185,5 +185,5 @@ def result_of(folder: str | Path) -> dict:
     return {"out_dir": str(folder), "files": files, "makeup_gain_db": s.get("makeup_gain_db", 0.0),
             "check": s.get("quality_check_lsd_db"), "cross_check": s.get("other_take_check_lsd_db"),
             "truncation": s.get("truncation") or {}, "peak_fit_hz": {},
-            "suggested_notch_hz": s.get("suggested_notch_hz"), "stage_shaping": s.get("stage_shaping") or {},
+            "suggested_notch_hz": s.get("suggested_notch_hz"), "headroom": s.get("pickup_headroom"), "stage_shaping": s.get("stage_shaping") or {},
             "warnings": s.get("warnings") or [], "recording": None, "coverage": None}

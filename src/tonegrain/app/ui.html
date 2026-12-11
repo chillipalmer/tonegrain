@@ -207,6 +207,8 @@
   .listen .pick label { margin-right: 10px; }
   .listen .reveal { margin-top: 8px; font-size: 12px; }
   .resnotes p { margin: 4px 0; }
+  .resnotes p.strain { border-left: 3px solid var(--warn); background: var(--card); padding: 8px 12px; border-radius: 6px; color: var(--text); }
+  .resnotes p.strain b { color: var(--warn); }
   .foot { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
   .foot button:not(.primary) { border-radius: 20px; padding: 8px 18px; font-weight: 650; }
   .lib .grp { margin-bottom: 14px; }
@@ -551,6 +553,7 @@ function showResult(r) {
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";
+  if (r.headroom && r.headroom.warn) notes += `<p class="strain"><b>Pickup strained.</b> ${esc(r.warnings[0] || "")}</p>`;
   notes += r.makeup_gain_db > 0
     ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
     : "";
@@ -559,7 +562,8 @@ function showResult(r) {
     notes += `<p class="hint">Body resonance the IR boosts most: ${Math.round(r.suggested_notch_hz)} Hz. If the stage IR feeds back, turn on <b>Stage: body notch</b> in IR options.</p>`;
   if (fitted.length) notes += `<p class="hint">Keep full level was needed (${fitted.join(" and ")}): the IRs stay as loud as the pickup.</p>`;
   if (r.recording) notes += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
-  if (r.warnings.length) notes += `<details><summary>${r.warnings.length} note${r.warnings.length === 1 ? "" : "s"} about the recording</summary><ul>${r.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+  const rest = r.headroom && r.headroom.warn ? r.warnings.slice(1) : r.warnings;
+  if (rest.length) notes += `<details><summary>${rest.length} note${rest.length === 1 ? "" : "s"} about the recording</summary><ul>${rest.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
     <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body boom feeds back.</div>
