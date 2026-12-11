@@ -29,6 +29,7 @@ from . import __version__
 from .audio import OUTPUT_CEILING_DBFS, STANDARD_RATE, write_wav
 from .fir import frequency_response_db
 from .instrument import InstrumentSetup
+from .pedals import pedal as pedal_by_key
 from .metrics import compare
 from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
 from .profile import SUFFIX
@@ -236,6 +237,11 @@ class PedalIrOptions:
     min_holdout_s: float = 15.0
     check_take: tuple[str, str] | None = None  # (pickup, mic) of another take: score the written WAVs on it
     setup: InstrumentSetup = field(default_factory=InstrumentSetup)  # lowest note and playing styles
+    pedal: str = "other"  # the IR pedal it is for (see pedals.py); sets nothing by itself, the app fills taps/rate
+
+    def taps_at(self, rate: int) -> int:
+        """The IR length in samples at ``rate`` (the take's rate, for scoring)."""
+        return int(round(self.taps * rate / self.rate))
 
     def voicing(self) -> Voicing:
         return Voicing.from_args(self.quack_cut_db, self.quack_hz, self.air_db, self.air_hz, self.strength)
@@ -250,8 +256,9 @@ class PedalIrOptions:
 
     def train_settings(self) -> TrainSettings:
         s = TrainSettings()
-        if self.taps > s.fir.taps:  # an extra-long IR needs a filter at least as long to cut from
-            s.fir.taps = int(2 ** np.ceil(np.log2(self.taps)))
+        need = self.taps_at(STANDARD_RATE)  # the filter is trained at 48 kHz
+        if need > s.fir.taps:  # an extra-long IR needs a filter at least as long to cut from
+            s.fir.taps = int(2 ** np.ceil(np.log2(need)))
         lim = self.setup.limits
         s.estimate.fmin_hz = lim.fmin_hz
         s.estimate.reference_band_hz = (lim.fmin_hz, s.estimate.reference_band_hz[1])
@@ -383,7 +390,7 @@ def _technique_scores(x: np.ndarray, mic: np.ndarray, held: np.ndarray, trn: np.
                    Signal(np.ascontiguousarray(mic[tr_t]), sr, take.mic.source, take.mic.channel, take.mic.sha256))
         prof = train([sub], opts.train_settings(), "check-" + tech, variants=("studio",), log=lambda _m: None)[0]
         h, _, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-        own = _as_written(h, opts.taps, sr, opts.keep_level, opts.setup.limits.fmin_hz)
+        own = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz)
         xs, ms = x[h_t], mic[h_t]
         out[tech] = {"seconds": round(float(np.count_nonzero(h_t)) / sr, 1),
                      "raw_pickup": round(float(compare(xs, ms, sr, gate=xs, fmin=fmin)["lsd_db"]), 2),
@@ -428,7 +435,7 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
         f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take")
     prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
     h, b, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-    ir = _as_written(h, opts.taps, sr, opts.keep_level, opts.setup.limits.fmin_hz)
+    ir = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz)
     # filter the whole take, then cut out the held-out slices, so no filter tail crosses a slice edge
     xs, ms = x[held], mic[held]
     fmin = opts.score_fmin
@@ -437,7 +444,7 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
     if b is not None:
         out["fitted_eq"] = compare(convolve(x, b)[:n][held], ms, sr, gate=xs, fmin=fmin)["lsd_db"]
     out = {k: round(float(v), 2) for k, v in out.items()}
-    out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps, fmin)
+    out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps_at(sr), fmin)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
     out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
     if masks:
@@ -490,8 +497,10 @@ def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str |
     everything = np.ones(n, dtype=bool)
     for variant, path in irs.items():
         ir, rate = sf.read(str(path), dtype="float64")
-        if rate != sr:
-            raise ValueError(f"the other take is {sr} Hz but the IRs are {rate} Hz")
+        if rate != sr:  # e.g. a 96 kHz IR: score it at the take's rate (the level-matched score ignores gain)
+            from .audio import resample
+
+            ir = resample(ir, rate, sr)
         out[variant] = round(float(compare(convolve(x, ir)[:n], mic, sr, gate=x, fmin=fmin)["lsd_db"]), 2)
         if variant == "studio":
             out["shorter"] = _length_scores(ir, x, mic, everything, sr, len(ir), fmin)
@@ -510,6 +519,10 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     out_dir.mkdir(parents=True, exist_ok=True)
     result = PedalIrResult(out_dir)
     result.length = length_guide(ir_ms(opts.taps, opts.rate))
+    known = dict(pedal_by_key(opts.pedal).latency_ms)
+    if opts.rate == pedal_by_key(opts.pedal).rate and opts.taps in known:
+        result.length.update(latency_ms=known[opts.taps], latency_source="published")
+    result.length.update(pedal=pedal_by_key(opts.pedal).label, rate=opts.rate, taps=opts.taps)
 
     log(f"reading {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic)")
     take = load_take(str(pickup_path), str(mic_path))
@@ -651,6 +664,7 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              f"Made from {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic).",
              *([f"Instrument: {opts.instrument}"] if opts.instrument else []),
              *([f"Microphone: {opts.microphone}"] if opts.microphone else []),
+             *([f"Pedal: {pedal_by_key(opts.pedal).label}"] if opts.pedal != "other" else []),
              f"Lowest note: {opts.setup.lowest_name} ({opts.setup.lowest_hz:.1f} Hz); played {', '.join(opts.setup.styles)}", "",
              "Files",
              f"  {name} - studio.wav   full correction",
@@ -664,9 +678,11 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              "  - Import with the loader's original offset. Don't let it trim or shift the start of the IR.",
              f"  - Set the loader's IR length to {ir_ms(opts.taps, opts.rate):.0f} ms (or its maximum, if lower); "
              "shorter settings cut the low end.",
-             f"  - Likely latency on a typical hardware loader at this length: about "
-             f"{loader_latency_ms(ir_ms(opts.taps, opts.rate)):.1f} ms (the IR itself adds under 0.1 ms; "
-             "check your loader's figures).", ""]
+             f"  - Likely latency at this length: about {r.length['latency_ms']:.1f} ms "
+             + ("(the pedal's published figure" if r.length.get("latency_source") == "published"
+                else "(a typical hardware loader; check your pedal's figures") + "; the IR itself adds under 0.1 ms).",
+             *([f"  - {pedal_by_key(opts.pedal).label}: {pedal_by_key(opts.pedal).note}"]
+               if opts.pedal != "other" and pedal_by_key(opts.pedal).note else []), ""]
     if r.peak_fit_hz:
         lines += ["Level",
                   "  The filter's first sample would have gone over full scale. A treble all-pass",
