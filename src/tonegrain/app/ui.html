@@ -203,7 +203,9 @@
   .fgraph svg text { font-size: 10.5px; fill: var(--muted); }
   .fgraph svg text.lab { font-size: 11px; font-weight: 650; fill: var(--text); }
   .fgraph .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; margin-top: 4px; }
-  .fgraph .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .fgraph .legend button.lg { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 11.5px; color: var(--text);
+                              background: transparent; border: 1px solid var(--card-line); border-radius: 12px; padding: 2px 9px; cursor: pointer; }
+  .fgraph .legend button.lg.off { opacity: .45; text-decoration: line-through; border-style: dashed; }
   .fgraph .legend svg { width: 26px; height: 8px; margin: 0; }
   .fgraph .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--card-line);
                  border-radius: 6px; padding: 5px 8px; font-size: 11.5px; line-height: 1.45; white-space: nowrap; display: none;
@@ -868,7 +870,7 @@ VU.angle = db => (-0.42 * Math.PI) + 0.84 * Math.PI * ((Math.max(VU.lo, Math.min
 
 // the results graph: average spectra against the mic, or what each filter does (log frequency, dB)
 const Graph = {
-  r: null, view: "spectra",
+  r: null, view: "spectra", hidden: new Set(),  // hidden: "view:key" of lines switched off (kept across results)
   W: 720, H: 270, L: 40, R: 12, T: 20, B: 26,
   SERIES: {
     spectra: [
@@ -896,11 +898,13 @@ const Graph = {
   draw() {
     const r = this.r, box = $("fgraph"), v = this.view;
     const data = v === "spectra" ? r.spectra : r.curves;
-    const series = this.SERIES[v].filter(s => data && data.curves[s.k]);
+    const all = this.SERIES[v].filter(s => data && data.curves[s.k]);
+    const series = all.filter(s => !this.hidden.has(v + ":" + s.k));
     const {W, H, L, R, T, B} = this, hz = data.hz;
     const f0 = hz[0], f1 = hz[hz.length - 1];
     let lo = Infinity, hi = -Infinity;
-    for (const s of series) data.curves[s.k].forEach((y, i) => {
+    if (!series.length) { this.hidden.clear(); return this.draw(); }
+    for (const s of all) data.curves[s.k].forEach((y, i) => {  // every line, so the scale stays put as lines toggle
       if (v === "spectra" && data.scored && !data.scored[i]) return;
       lo = Math.min(lo, y); hi = Math.max(hi, y); });
     if (v === "spectra") { lo = Math.max(lo, hi - 45); }
@@ -924,7 +928,8 @@ const Graph = {
     }
     g += `<line id="gx" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
     g += `<rect id="ghit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent"/>`;
-    const legend = series.map(s => `<span><svg viewBox="0 0 26 8"><line x1="1" x2="25" y1="4" y2="4" stroke="${s.color}" stroke-width="${s.width}" stroke-dasharray="${s.dash}"/></svg>${esc(s.name)}</span>`).join("");
+    const legend = all.map(s => { const on = !this.hidden.has(v + ":" + s.k);
+      return `<button class="lg${on ? "" : " off"}" data-k="${s.k}" aria-pressed="${on}" title="${on ? "Hide" : "Show"} ${esc(s.name)}"><svg viewBox="0 0 26 8"><line x1="1" x2="25" y1="4" y2="4" stroke="${s.color}" stroke-width="${s.width}" stroke-dasharray="${s.dash}"/></svg>${esc(s.name)}</button>`; }).join("");
     const note = v === "spectra"
       ? (r.spectra.fair ? "Average spectrum of each, on slices of the take held back from training, loudness-matched to the mic. Closer to the mic's line is better. Shaded bands are too quiet to score."
                         : "Average spectrum of each on this take, which the IR was trained on, loudness-matched to the mic. Closer to the mic's line is better. Shaded bands are too quiet to score.")
@@ -933,8 +938,13 @@ const Graph = {
       + (r.spectra ? `<button data-v="spectra" class="${v === "spectra" ? "on" : ""}">Against the mic</button>` : "")
       + (r.curves ? `<button data-v="curves" class="${v === "curves" ? "on" : ""}">What each filter does</button>` : "")
       + `</span></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(note)}">${g}</svg>`
-      + `<div class="legend">${legend}</div><div class="hint" style="margin-top:3px">${esc(note)}</div><div class="tip" id="gtip"></div>`;
+      + `<div class="legend">${legend}<span class="hint">click to show or hide</span></div><div class="hint" style="margin-top:3px">${esc(note)}</div><div class="tip" id="gtip"></div>`;
     box.querySelectorAll(".seg button").forEach(b => b.onclick = () => { this.view = b.dataset.v; this.draw(); });
+    box.querySelectorAll(".legend button.lg").forEach(b => b.onclick = () => {
+      const id = v + ":" + b.dataset.k;
+      if (this.hidden.has(id)) this.hidden.delete(id);
+      else if (series.length > 1) this.hidden.add(id);  // keep at least one line
+      this.draw(); });
     const svg = box.querySelector("svg"), tip = $("gtip"), gx = $("gx");
     $("ghit").addEventListener("mousemove", e => {
       const pt = svg.getBoundingClientRect(), sx = (e.clientX - pt.left) * W / pt.width;
