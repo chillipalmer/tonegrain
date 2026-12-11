@@ -94,3 +94,13 @@ def test_earlier_take_matches_instrument_and_mic(tmp_path):
     assert p == str(newer / "b - DI.wav") and m == str(newer / "b - Mic.wav")
     assert api.earlier_take("", "Omni", []) is None
     assert api.earlier_take("Steel", "Omni", []) is None
+
+
+def test_new_work_never_reuses_an_existing_folder(tmp_path):
+    api = AppApi(None, FakeDialogs([], str(tmp_path / "irs")), tmp_path / "settings.json")
+    api.browse_output()
+    assert api.free_name("Steel SDC 2026 12 11 1251") == "Steel SDC 2026 12 11 1251"
+    (tmp_path / "irs" / "Steel SDC 2026 12 11 1251").mkdir(parents=True)
+    assert api.free_name("Steel SDC 2026 12 11 1251") == "Steel SDC 2026 12 11 1251 (2)"
+    (tmp_path / "irs" / "Steel SDC 2026 12 11 1251 (2)").mkdir()
+    assert api.free_name("Steel SDC 2026 12 11 1251") == "Steel SDC 2026 12 11 1251 (3)"
