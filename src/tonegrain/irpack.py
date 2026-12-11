@@ -205,6 +205,7 @@ class PedalIrResult:
     check: dict | None = None
     cross_check: dict | None = None
     suggested_notch_hz: float | None = None
+    headroom: dict | None = None
     stage_shaping: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
@@ -318,6 +319,26 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None])
     return out
 
 
+def _headroom_check(take: Take, pickup_path, log: Callable[[str], None]) -> dict | None:
+    """Pickup preamp headroom against the mic; names the guided step when the take has one."""
+    from .headroom import check
+
+    spans = None
+    tj = Path(pickup_path).parent / "take.json"
+    if tj.exists():
+        try:
+            from .audition import step_spans
+
+            spans = step_spans(tj)
+        except (OSError, ValueError, KeyError):
+            spans = None
+    r = check(take.pickup.data, take.mic.data, take.pickup.sample_rate, spans)
+    if r:
+        log(f"pickup headroom: loudest peaks {r['drop_db']:+.1f} dB against the mic, "
+            f"half-wave drift {r['asymmetry_db']:.1f} dB" + (" (strained)" if r["warn"] else ""))
+    return r
+
+
 def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str | Path,
                   baseline: np.ndarray | None = None) -> dict:
     """Score written IR files on a different take that none of them was trained on.
@@ -367,6 +388,12 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     if sr != PEDAL_RATE:
         result.warnings.append(f"recordings are {sr} Hz; IRs are resampled to {opts.rate} Hz "
                                "(high-quality polyphase). Record at 48 kHz to avoid this.")
+
+    result.headroom = _headroom_check(take, pickup_path, log)
+    if result.headroom and result.headroom["warn"]:
+        from .headroom import advice
+
+        result.warnings.insert(0, advice(result.headroom))
 
     if opts.check_holdout:
         result.check = _holdout_check(take, opts, log)
@@ -455,7 +482,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         "options": {k: v for k, v in asdict(opts).items() if v is not None},
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
-        "suggested_notch_hz": result.suggested_notch_hz, "stage_shaping": result.stage_shaping,
+        "suggested_notch_hz": result.suggested_notch_hz, "pickup_headroom": result.headroom, "stage_shaping": result.stage_shaping,
         "warnings": result.warnings,
     }, indent=2) + "\n")
     result.files.append(notes)
