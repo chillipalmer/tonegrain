@@ -438,7 +438,8 @@ function render(st) {
   $("outDir").textContent = st.output_dir;
   $("pairMsg").textContent = st.error || st.warning || "";
   $("pairMsg").style.color = st.error ? "var(--bad)" : "";
-  if (!nameTouched && st.suggested_name) $("name").value = st.suggested_name;
+  // the name of a loaded file pair is only a suggestion for From files; a recording names itself
+  if (!nameTouched && st.suggested_name && !$("filesMode").classList.contains("hidden")) $("name").value = st.suggested_name;
   const ready = st.files.pickup && st.files.mic && !st.files.pickup.error && !st.files.mic.error;
   $("make").disabled = !ready || st.busy;
   const lengths = ready ? [st.files.pickup.seconds, st.files.mic.seconds] : null;
@@ -1021,7 +1022,9 @@ const rec = {
   },
 
   async start() {
-    const r = await this.api.start_take(readOptions(), Number($("minutes").value));
+    const o = readOptions();
+    if (!nameTouched) o.name = "";  // never reuse a suggestion from the last take
+    const r = await this.api.start_take(o, Number($("minutes").value));
     if (!r.started) { $("recMsg").textContent = r.error; return; }
     this.recording = true;
     $("result").classList.add("hidden"); $("log").textContent = "";

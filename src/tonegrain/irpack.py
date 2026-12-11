@@ -68,6 +68,19 @@ def take_label(path: str | Path) -> str:
     return " ".join(toks) or Path(path).stem
 
 
+def take_name(path: str | Path) -> str:
+    """The name to show for the take a recording belongs to.
+
+    A take recorded in the app lives in ``<take>/recording/<take> - DI.wav``, so its
+    folder name is its full name. ``take_label`` would drop role-like words such as
+    "omni" or "mic" from it and can make two different takes read the same.
+    """
+    p = Path(path)
+    if p.parent.name == "recording" and p.parent.parent.name:
+        return p.parent.parent.name
+    return take_label(p)
+
+
 def pair_files(paths: list[str | Path]) -> tuple[Path, Path]:
     """Return (pickup, mic) from two dropped files, using their names.
 
@@ -321,7 +334,7 @@ def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str |
     n = min(len(take.pickup.data), len(take.mic.data))
     x = take.pickup.data[:n]
     mic = apply_alignment(take.mic.data[:n], estimate_alignment(x, take.mic.data[:n], sr))[:n]
-    out: dict = {"take": take_label(pickup_path), "seconds": round(n / sr, 1),
+    out: dict = {"take": take_name(pickup_path), "seconds": round(n / sr, 1),
                  "raw_pickup": round(float(compare(x, mic, sr, gate=x)["lsd_db"]), 2)}
     if baseline is not None:
         out["fitted_eq"] = round(float(compare(convolve(x, baseline)[:n], mic, sr, gate=x)["lsd_db"]), 2)
@@ -421,7 +434,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
     if opts.check_take:
         other_p, other_m = opts.check_take
-        log(f"checking the IRs on another take, {take_label(other_p)}, which they were not trained on")
+        log(f"checking the IRs on another take, {take_name(other_p)}, which they were not trained on")
         try:
             studio = next(p for p in profiles if p.variant == "studio")
             base = profile_at_rate(studio, opts.rate, allow_resample=True, voicing=voicing)[1]

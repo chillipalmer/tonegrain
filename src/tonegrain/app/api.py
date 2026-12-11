@@ -304,6 +304,7 @@ class AppApi:
             parts = [x for x in (opts.instrument, opts.microphone) if x]
             opts.name = " - ".join(parts + [time.strftime("%Y-%m-%d %H%M")]) if parts \
                 else "Take " + time.strftime("%Y-%m-%d %H%M")
+        opts.name = self.free_name(opts.name)  # a new recording never lands in an existing folder
         self._settings["options"] = {k: v for k, v in (raw_options or {}).items() if k != "name"}
         self._save_settings()
         self._busy = True
@@ -426,6 +427,11 @@ class AppApi:
             opts = self.options_from(raw_options or {})
         except (TypeError, ValueError) as e:
             return {"started": False, "error": f"Check the settings: {e}"}
+        if not opts.name:
+            from ..irpack import take_label
+
+            opts.name = take_label(self.pickup)
+        opts.name = self.free_name(opts.name)  # never overwrite IRs made earlier
         keep = {k: v for k, v in (raw_options or {}).items() if k != "name"}
         self._settings["options"] = keep
         self._save_settings()
@@ -467,6 +473,16 @@ class AppApi:
         except (OSError, ValueError, StopIteration) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": True, "path": str(path)}
+
+    def free_name(self, name: str) -> str:
+        """``name``, or ``name (2)``, ``(3)``... so that no existing folder in the output folder is reused."""
+        from ..irpack import _safe_name
+
+        base = _safe_name(name)
+        out, n = base, 2
+        while (self.output_dir() / out).exists():
+            out, n = f"{base} ({n})", n + 1
+        return out
 
     def earlier_take(self, instrument: str, microphone: str, exclude: list[Path]) -> tuple[str, str] | None:
         """The newest other recorded take of the same instrument and mic, as (pickup, mic) paths.
