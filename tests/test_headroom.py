@@ -49,7 +49,7 @@ def test_strained_preamp_is_flagged_with_its_step():
     m[: 45 * SR] *= 0.4
     assert not check(p, m, SR, spans)["warn"]
     r = check(_strained(p, 0.12), m, SR, spans)
-    assert r["warn"] and r["drop_db"] <= -1.5 and r["flatter_half"] == "positive"
+    assert r["warn"] and r["drop_db"] <= -2.0 and r["flatter_half"] == "positive"
     assert r["step"] == "Chords, loud"
     assert "battery" in advice(r)
 
