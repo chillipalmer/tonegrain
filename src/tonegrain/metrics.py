@@ -185,3 +185,36 @@ def compare(candidate: np.ndarray, mic: np.ndarray, sample_rate: int,
         "transient_corr": round(transient_correlation(c, mic, sample_rate), 4),
         "level_match_db": round(trim, 3),
     }
+
+
+def band_centres(sample_rate: int, nfft: int = 8192, fmin: float = BAND_FMIN) -> np.ndarray:
+    """Centre frequencies of the bands ``banded_stft_db`` returns."""
+    fmax = min(BAND_FMAX, 0.45 * sample_rate)
+    n_bands = int(np.floor(np.log2(fmax / fmin) * BANDS_PER_OCTAVE))
+    return fmin * 2.0 ** ((np.arange(n_bands) + 0.5) / BANDS_PER_OCTAVE)
+
+
+def long_term_spectra(candidates: dict[str, np.ndarray], mic: np.ndarray, sample_rate: int,
+                      gate: np.ndarray, fmin: float = BAND_FMIN, band_range_db: float = BAND_RANGE_DB) -> dict:
+    """Average spectra of each candidate and the mic, as the score sees them, for a graph.
+
+    Each candidate is loudness-matched to the mic first and only playing frames
+    count (as in ``compare``), in the same 1/6-octave bands. Levels are in dB
+    relative to the mic's strongest band; ``scored`` marks the bands the score uses.
+    """
+    n = min(len(mic), len(gate), *(len(v) for v in candidates.values()))
+    r = banded_stft_db(mic[:n], sample_rate, fmin=fmin)
+    keep = playing_frames(gate[:n], sample_rate, r.shape[1], fmin=fmin)
+
+    def ltas(db: np.ndarray) -> np.ndarray:
+        return 10 * np.log10(np.mean(10 ** (db[:, keep] / 10), axis=1) + 1e-30)
+
+    ref = ltas(r)
+    top = float(ref.max())
+    out = {"hz": [round(float(f), 1) for f in band_centres(sample_rate, fmin=fmin)],
+           "scored": [bool(b) for b in content_bands(r[:, keep], band_range_db)],
+           "curves": {"mic": [round(float(v - top), 2) for v in ref]}}
+    for name, x in candidates.items():
+        c, _ = level_match(x[:n], mic[:n], sample_rate, gate[:n])
+        out["curves"][name] = [round(float(v - top), 2) for v in ltas(banded_stft_db(c, sample_rate, fmin=fmin))]
+    return out

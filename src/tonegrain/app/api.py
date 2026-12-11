@@ -662,6 +662,8 @@ class AppApi:
             "stage_shaping": r.stage_shaping,
             "truncation": r.truncation,
             "length": r.length,
+            "spectra": r.spectra,
+            "curves": r.curves,
             "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),
             "recording": (self._take_info or {}).get("raw"),
             "coverage": (self._take_info or {}).get("coverage"),
