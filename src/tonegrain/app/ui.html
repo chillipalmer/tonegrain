@@ -560,6 +560,14 @@ function showResult(r) {
       + (full !== null ? `${len.ms} ms ${full.toFixed(1)} dB, ` : "")
       + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</div>";
   }
+  const techs = (c && c.techniques) || {};
+  if (Object.keys(techs).length) {
+    const own = Object.keys(techs).filter(t => techs[t].own_ir <= techs[t].shared_ir - 0.3);
+    score += `<div class="sub2" style="margin-top:6px"><b>Bowed and plucked:</b> `
+      + Object.entries(techs).map(([t, v]) => `${t} ${v.shared_ir.toFixed(1)} dB (own IR ${v.own_ir.toFixed(1)})`).join(", ")
+      + (own.length ? `. ${own.join(" and ")} came out clearly closer with an IR of its own, so it has one too: switch to it for that playing.`
+                    : ". One IR suits both: neither came out clearly closer with an IR of its own.") + "</div>";
+  }
   const cov = r.coverage;
   if (cov && cov.needed) {
     const bits = [`${cov.learned} of ${cov.needed} bands learned`];
@@ -569,10 +577,11 @@ function showResult(r) {
   score += `<div class="cards">${irs.map((f, i) => {
     const base = f.split("/").pop();
     const variant = (base.match(/ - (\w+)\.wav$/) || [])[1];
-    const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : base;
+    const tech = ["bowed", "plucked"].includes(variant);
+    const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : tech ? variant[0].toUpperCase() + variant.slice(1) + " IR" : base;
     const sh = r.stage_shaping || {};
     const extras = [sh.notch_hz ? `${sh.notch_db} dB notch at ${Math.round(sh.notch_hz)} Hz` : "", sh.low_cut_hz ? `low-cut ${sh.low_cut_hz} Hz` : ""].filter(Boolean);
-    const meta = variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${len.ms} ms · 48 kHz · 24-bit`;
+    const meta = tech ? `${variant} playing only · ${len.ms} ms` : variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${len.ms} ms · 48 kHz · 24-bit`;
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";

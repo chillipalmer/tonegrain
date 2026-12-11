@@ -124,3 +124,47 @@ def test_app_reads_the_ir_length():
 
     assert AppApi.options_from({}).taps == 9600
     assert AppApi.options_from({"ir_ms": "40"}).taps == 1920
+
+
+def _two_technique_take(tmp_path, differ: bool):
+    import json
+
+    from scipy import signal
+
+    from tonegrain.audio import write_wav
+    from tonegrain.synthetic import make_pair
+
+    a = make_pair(seed=51, duration_s=40.0, scenario="guitar")
+    b = make_pair(seed=52, duration_s=40.0, scenario="guitar")
+    mic_b = b.mic
+    if differ:  # the bowed half radiates differently: a broad +8 dB bell at 1.5 kHz in the mic only
+        w0, q, g = 2 * np.pi * 1500 / b.sample_rate, 0.7, 10 ** (8 / 40)
+        al = np.sin(w0) / (2 * q)
+        num = [1 + al * g, -2 * np.cos(w0), 1 - al * g]
+        den = [1 + al / g, -2 * np.cos(w0), 1 - al / g]
+        mic_b = signal.lfilter(num, den, b.mic)
+    d = tmp_path / ("rec-differ" if differ else "rec-same")
+    d.mkdir()
+    write_wav(d / "t - DI.wav", np.concatenate([a.pickup, b.pickup]), a.sample_rate)
+    write_wav(d / "t - Mic.wav", np.concatenate([a.mic, mic_b]), a.sample_rate)
+    steps = [{"title": "Plucked", "kind": "play", "technique": "plucked", "seconds": 40.0},
+             {"title": "Bowed", "kind": "play", "technique": "bowed", "seconds": 40.0}]
+    (d / "take.json").write_text(json.dumps({"steps": steps}))
+    return d
+
+
+@pytest.mark.parametrize("differ", [True, False])
+def test_bowed_and_plucked_get_their_own_ir_only_when_it_helps(tmp_path, differ):
+    from tonegrain.irpack import make_pedal_irs
+
+    d = _two_technique_take(tmp_path, differ)
+    opts = PedalIrOptions(setup=InstrumentSetup("E1", ("plucked", "bowed")), stage=False)
+    r = make_pedal_irs(d / "t - DI.wav", d / "t - Mic.wav", tmp_path / ("out" + str(differ)), opts, log=lambda _m: None)
+    tech = r.check["techniques"]
+    assert set(tech) == {"plucked", "bowed"}
+    names = sorted(f.name for f in r.files if f.suffix == ".wav")
+    if differ:
+        assert r.technique_irs and all(tech[t]["own_ir"] < tech[t]["shared_ir"] for t in r.technique_irs)
+        assert any(n.endswith(f"{r.technique_irs[0]}.wav") for n in names)
+    else:
+        assert r.technique_irs == [] and names == ["t - studio.wav"]
