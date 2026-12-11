@@ -21,7 +21,7 @@ from .estimate import (EstimateSettings, SpectralAccumulator, design_response, e
                        unreliable_regions)
 from .voicing import Voicing, apply_voicing
 from .fir import FirSettings, design_fir, energy_centroid_samples, length_sweep, reconstruction_error_db, resample_fir
-from .metrics import BAND_RANGE_DB, compare, filter_stats, rms
+from .metrics import BAND_FMIN, BAND_RANGE_DB, compare, filter_stats, rms
 from .profile import Profile
 from .render import convolve
 
@@ -243,8 +243,10 @@ def apply_profile(x: np.ndarray, sample_rate: int, profile: Profile, method: str
 
 def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allow_resample: bool = False,
              max_delay_ms: float = 30.0, band_range_db: float = BAND_RANGE_DB,
-             voicing: Voicing | None = None) -> dict:
-    """Compare raw pickup, fitted EQ baseline and model against a held-out microphone take."""
+             voicing: Voicing | None = None, score_fmin: float = BAND_FMIN) -> dict:
+    """Compare raw pickup, fitted EQ baseline and model against a held-out microphone take.
+
+    ``score_fmin`` is the bottom of the scored bands (lower it for instruments below a guitar's range)."""
     sr = take.pickup.sample_rate
     x = take.pickup.data
     al = estimate_alignment(x, take.mic.data, sr, max_delay_ms)
@@ -257,7 +259,7 @@ def evaluate(profile: Profile, take: Take, min_improvement_db: float = 0.5, allo
     candidates = {"raw_pickup": x, "model": convolve(x, h)}
     if b is not None:
         candidates["eq_baseline"] = convolve(x, b)
-    results = {k: compare(v, mic, sr, band_range_db, gate=x) for k, v in candidates.items()}
+    results = {k: compare(v, mic, sr, band_range_db, gate=x, fmin=score_fmin) for k, v in candidates.items()}
     report = {
         "profile": profile.name,
         "variant": profile.variant,

@@ -52,11 +52,20 @@ Instruments such as the cavaquinho, ukulele and mandolin have little or no strin
 - High-pass the pickup at about **100 Hz** for monitoring and on stage. Check where the body resonance is first (the training output reports the profile's peak gain frequency) and keep the cut well below it. To build the cut into a profile, use `train --low-cut 100`.
 - Hold the instrument the same way throughout. Strap or cradle it, because small bodies move more and handling noise goes straight into the pickup.
 
+### Big, low instruments (double bass, cello, acoustic bass guitar)
+
+These reach far below a guitar: a double bass's open E is 41 Hz, and 33 Hz with a low C extension. Tell the app the lowest note (or pass `--lowest-note` to `make-irs`). The filter's low limit, the scored bands, the progress meter, the stage IR's capped region, the body-notch search and the suggested low-cut all follow it. A guitar keeps the numbers it always had.
+
+- **Input impedance matters much more.** A passive piezo (no battery, no preamp) into an ordinary 1 MΩ instrument input loses its bottom octave. The IR can only boost it back along with hiss. Use a preamp between the pickup and the interface, or an input of about 10 MΩ. Pickups with their own preamp, and magnetic pickups, are fine.
+- **The room's boom is the main risk.** Ordinary rooms have strong resonances between about 40 and 120 Hz, and the mic hears them as part of the instrument. Use an omni mic if you have one, because a cardioid close up adds its own bass boost (proximity effect). Put it 30 to 50 cm away, aimed at the body between the bridge and the f-hole. Keep the player out of the corners and well away from walls.
+- **Bowed and plucked.** The bow and the finger drive the same bridge, so one IR should suit both. Tick both styles and the guided take asks for long bowed notes, bowing near the bridge and over the fingerboard, and short strokes, as well as plucked notes. Long bowed notes give steady, clean data.
+- A 200 ms IR resolves detail of about 5 Hz, so very narrow body resonances near the lowest notes come out slightly smoothed. That limit comes from the IR length, not from the training.
+
 ## 3. Interface and levels (48 kHz, 24-bit)
 
 - Record **pickup and mic simultaneously on one interface**, so they share a clock. Never pair two separately clocked recorders.
 - Set the session to **48 kHz, 24-bit**. Record to WAV, either two mono files or one two-channel file with the pickup on channel 1 and the mic on channel 2.
-- **Passive piezo** pickups need a high-impedance input (1 MΩ or more, ideally a dedicated instrument input or a high-Z DI) or the low end is lost. Use the same input every time and write down which one it was.
+- **Passive piezo** pickups need a high-impedance input (1 MΩ or more, ideally a dedicated instrument input or a high-Z DI) or the low end is lost. On a double bass or cello, use about 10 MΩ or a preamp (see above). Use the same input every time and write down which one it was.
 - Set gains so the **loudest hits peak around -12 to -6 dBFS** on both channels. Do not let anything clip. Turn off all processing on the interface and in the recording software: no EQ, compression, limiting, automatic gain, low-cut, noise suppression or monitoring effects printed to the file.
 - Note the preamp gain settings. Don't touch them between takes in a session, and if you must, start a new session.
 - Check the pickup's battery or preamp, if it is active.

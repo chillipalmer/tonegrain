@@ -20,6 +20,8 @@ import numpy as np
 
 N_FFT = 4096
 HOP = 2048
+LOW_N_FFT = 16384           # used when the bands reach below LOW_N_FFT_BELOW_HZ: 2.9 Hz bins resolve the bottom octave
+LOW_N_FFT_BELOW_HZ = 70.0
 HALF_SECONDS = 3.0          # alternate halves every this many seconds of take time
 LEARNED_DB = 1.0            # a band is learned when its uncertainty is at or below this
 RELEVANT_RANGE_DB = 30.0    # bands this far below the mic's strongest band are not asked for
@@ -27,9 +29,10 @@ MIN_HALF_SECONDS = 2.0      # each half needs this much playing before a band is
 BAND_LOW_HZ, BAND_HIGH_HZ = 80.0, 12000.0
 
 
-def band_centres() -> np.ndarray:
+def band_centres(low_hz: float = BAND_LOW_HZ) -> np.ndarray:
+    """Third-octave centres from ``low_hz`` (the instrument's lowest band) to 12 kHz."""
     c = 1000.0 * 2.0 ** (np.arange(-18, 14) / 3.0)
-    return c[(c >= BAND_LOW_HZ) & (c <= BAND_HIGH_HZ)]
+    return c[(c >= low_hz) & (c <= BAND_HIGH_HZ)]
 
 
 @dataclass(frozen=True)
@@ -41,17 +44,17 @@ class Region:
     detail: str
 
 
-# What to play to feed each part of the spectrum. Generic enough for any
-# plucked or strummed acoustic instrument.
+# What to play to feed each part of the spectrum, worded for any acoustic
+# instrument (plucked, strummed or bowed).
 REGIONS = (
     Region("low", 0, 250, "More low end",
-           "Play your lowest notes and full open chords. Let the body boom a little."),
+           "Play your lowest notes, open strings and full chords. Let the body resonate."),
     Region("mid", 250, 1000, "More middle",
-           "Single notes and two-note shapes around the middle of the neck, medium strength."),
+           "Notes and two-note shapes in the middle of your range, medium strength."),
     Region("high", 1000, 4000, "More brightness",
-           "Pick single notes firmly, closer to the bridge, mostly on the higher strings."),
+           "Play your higher notes firmly, closer to the bridge."),
     Region("air", 4000, 1e9, "More sparkle",
-           "Crisp, hard strums near the bridge (with a pick if you use one) and sharp attacks."),
+           "Crisp, hard attacks near the bridge: strums, a pick or a hard pluck, or bow strokes with bite."),
 )
 
 
@@ -65,13 +68,17 @@ def region_of(hz: float) -> Region:
 class BandCoverage:
     """Feed it the take as it is recorded; ask it which bands are still unsettled."""
 
-    def __init__(self, rate: int = 48000):
+    def __init__(self, rate: int = 48000, low_hz: float = BAND_LOW_HZ):
         self.rate = rate
-        self.window = np.hanning(N_FFT)
-        freqs = np.fft.rfftfreq(N_FFT, 1.0 / rate)
-        self.centres = band_centres()
-        self._bins = [np.flatnonzero((freqs >= c * 2 ** (-1 / 6)) & (freqs < c * 2 ** (1 / 6)))
-                      for c in self.centres]
+        self.centres = band_centres(low_hz)
+        self.n_fft = LOW_N_FFT if self.centres[0] < LOW_N_FFT_BELOW_HZ else N_FFT
+        self.hop = self.n_fft // 2
+        self.window = np.hanning(self.n_fft)
+        freqs = np.fft.rfftfreq(self.n_fft, 1.0 / rate)
+        self._bins = []
+        for c in self.centres:
+            b = np.flatnonzero((freqs >= c * 2 ** (-1 / 6)) & (freqs < c * 2 ** (1 / 6)))
+            self._bins.append(b if len(b) else np.array([int(np.argmin(np.abs(freqs - c)))]))
         nb = len(self.centres)
         self._pick = np.zeros((2, nb))
         self._mic = np.zeros((2, nb))
@@ -85,8 +92,8 @@ class BandCoverage:
         the noise floor) but keeps the timeline."""
         block = np.asarray(block, dtype=np.float64)
         self._buf = np.concatenate([self._buf, block]) if len(self._buf) else block
-        while len(self._buf) >= N_FFT:
-            frame = self._buf[:N_FFT]
+        while len(self._buf) >= self.n_fft:
+            frame = self._buf[:self.n_fft]
             if active_rms is not None and np.sqrt(np.mean(frame[:, 0] ** 2)) >= active_rms:
                 half = int((self._pos / self.rate) // HALF_SECONDS) % 2
                 P = np.abs(np.fft.rfft(frame[:, 0] * self.window)) ** 2
@@ -94,16 +101,16 @@ class BandCoverage:
                 self._pick[half] += [P[b].sum() for b in self._bins]
                 self._mic[half] += [M[b].sum() for b in self._bins]
                 self._frames[half] += 1
-            self._buf = self._buf[HOP:]
-            self._pos += HOP
+            self._buf = self._buf[self.hop:]
+            self._pos += self.hop
 
     @property
     def active_seconds(self) -> float:
-        return float(self._frames.sum() * HOP / self.rate)
+        return float(self._frames.sum() * self.hop / self.rate)
 
     def bands(self) -> list[dict]:
         """Per band: centre, state (``learning``, ``ok``, ``weak`` or ``quiet``) and uncertainty."""
-        enough = bool(np.all(self._frames * HOP / self.rate >= MIN_HALF_SECONDS))
+        enough = bool(np.all(self._frames * self.hop / self.rate >= MIN_HALF_SECONDS))
         mic = self._mic.sum(axis=0)
         top = mic.max() if mic.size else 0.0
         out = []

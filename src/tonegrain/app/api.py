@@ -15,7 +15,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
-from .. import capture
+from .. import capture, instrument
 from ..irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, role_of, take_label
 
 AUDIO_SUFFIXES = {".wav", ".wave", ".aif", ".aiff", ".flac"}
@@ -287,9 +287,22 @@ class AppApi:
         return {"ok": all(a["ok"] for a in adv), "pickup": {**p.to_dict(), **adv[0]},
                 "mic": {**m.to_dict(), **adv[1]}}
 
-    def script(self, minutes: float = 1.0) -> list[dict]:
+    def script(self, minutes: float = 1.0, styles: list[str] | None = None) -> list[dict]:
         return [{"seconds": s.seconds, "title": s.title, "detail": s.detail, "silent": s.silent}
-                for s in capture.playing_script(minutes)]
+                for s in capture.playing_script(minutes, tuple(styles or ("plucked", "strummed")))]
+
+    def instrument_choices(self) -> dict:
+        """Presets, the notes for the lowest-note picker, and the playing styles."""
+        return {"presets": [{"key": p.key, "label": p.label, "lowest_hz": round(instrument.note_hz(p.lowest), 2),
+                             "styles": list(p.styles)} for p in instrument.PRESETS],
+                "notes": instrument.note_choices(), "styles": list(instrument.STYLES)}
+
+    def instrument_info(self, raw_options: dict) -> dict:
+        """Limits, suggested low-cut and setup tips for the lowest note and styles in ``raw_options``."""
+        try:
+            return {"ok": True, **instrument.describe(self.setup_from(raw_options or {}))}
+        except (TypeError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
 
     def start_take(self, raw_options: dict, minutes: float = 1.0) -> dict:
         if self._recorder is None:
@@ -308,8 +321,8 @@ class AppApi:
         self._settings["options"] = {k: v for k, v in (raw_options or {}).items() if k != "name"}
         self._save_settings()
         self._busy = True
-        steps = capture.playing_script(minutes)
-        run = capture.ScriptRun(self._recorder, steps)
+        steps = capture.playing_script(minutes, opts.setup.styles)
+        run = capture.ScriptRun(self._recorder, steps, coverage_low_hz=opts.setup.limits.coverage_low_hz)
         self._run_script = run
         self._learner = None
         if self._monitor is not None:
@@ -373,7 +386,8 @@ class AppApi:
             import json as _json
 
             (raw_dir / "take.json").write_text(_json.dumps({
-                "instrument": opts.instrument, "microphone": opts.microphone, "rate": rate,
+                "instrument": opts.instrument, "microphone": opts.microphone,
+                "instrument_setup": opts.setup.to_dict(), "rate": rate,
                 "inputs": self._settings.get("inputs"), "overflows": overflows,
                 "levels": levels, "steps": run.step_report, "coverage": coverage}, indent=2) + "\n")
         except OSError:
@@ -391,7 +405,18 @@ class AppApi:
     # ---------------------------------------------------------------- the work
 
     @staticmethod
-    def options_from(raw: dict) -> PedalIrOptions:
+    def setup_from(raw: dict) -> "instrument.InstrumentSetup":
+        """The lowest note (a note name or Hz) and the ticked playing styles; a guitar when not given."""
+        lowest = raw.get("lowest_hz")
+        styles = tuple(s for s in instrument.STYLES if raw.get(f"style_{s}"))
+        if lowest in (None, ""):
+            lowest = instrument.GUITAR_LOWEST_HZ
+        if not any(f"style_{s}" in raw for s in instrument.STYLES):
+            styles = ("plucked", "strummed")
+        return instrument.InstrumentSetup(lowest, styles)
+
+    @classmethod
+    def options_from(cls, raw: dict) -> PedalIrOptions:
         def num(key):
             v = raw.get(key)
             if v in (None, "", False):
@@ -415,6 +440,7 @@ class AppApi:
             stage_low_cut_hz=num("stage_low_cut_hz") if raw.get("stage_low_cut_on") else None,
             check_holdout=bool(raw.get("check", True)),
             keep_level=bool(raw.get("keep_level", True)),
+            setup=cls.setup_from(raw),
         )
 
     def make(self, raw_options: dict) -> dict:
@@ -567,10 +593,13 @@ class AppApi:
         except (TypeError, ValueError) as e:
             return {"started": False, "error": f"Check the settings: {e}"}
         sp = next(Path(path).glob("*" + library.SETTINGS_SUFFIX), None)
-        orig = (_json.loads(sp.read_text()).get("options") or {}) if sp else {}
+        saved = _json.loads(sp.read_text()) if sp else {}
+        orig = saved.get("options") or {}
         opts.name = name
         opts.instrument = orig.get("instrument") or opts.instrument
         opts.microphone = orig.get("microphone") or opts.microphone
+        # the recording's own instrument; IRs made before instruments were described were all guitar-tuned
+        opts.setup = instrument.InstrumentSetup.from_dict(saved.get("instrument_setup")) if sp else opts.setup
         self._busy = True
         threading.Thread(target=self._run, args=(Path(rec_files[0]), Path(rec_files[1]), opts, vdir),
                          daemon=True).start()

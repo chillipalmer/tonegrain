@@ -16,6 +16,7 @@ import numpy as np
 from . import __version__
 from .audio import STANDARD_SUBTYPE, read_channel, write_wav, format_warnings
 from .fir import PHASE_MODES
+from .instrument import STYLES, InstrumentSetup
 from .irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, truncate_ir
 from .metrics import level_match, playing_samples
 from .pipeline import TrainSettings, apply_profile, evaluate, load_take, profile_at_rate, train
@@ -99,7 +100,8 @@ def cmd_make_irs(args) -> int:
                           stage_notch=args.stage_notch is not None,
                           stage_notch_hz=args.stage_notch or None, stage_notch_db=args.stage_notch_db,
                           stage_notch_q=args.stage_notch_q, stage_low_cut_hz=args.stage_low_cut,
-                          check_take=tuple(str(f) for f in pair_files(args.check_take)) if args.check_take else None)
+                          check_take=tuple(str(f) for f in pair_files(args.check_take)) if args.check_take else None,
+                          setup=InstrumentSetup(args.lowest_note, tuple(args.styles.split(","))))
     r = make_pedal_irs(pickup, mic, args.out_dir, opts)
     print(f"\nIRs are in {r.out_dir}/")
     if r.makeup_gain_db > 0:
@@ -357,6 +359,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--taps", type=int, default=PEDAL_TAPS, help=f"IR length in samples (default {PEDAL_TAPS} = 200 ms)")
     p.add_argument("--rate", type=int, default=PEDAL_RATE, help=f"IR sample rate (default {PEDAL_RATE})")
     p.add_argument("--no-stage", action="store_true", help="skip the stage IR")
+    p.add_argument("--lowest-note", default="E2", metavar="NOTE",
+                   help="the instrument's lowest note, as a name (E1, C2, G3) or in Hz; sets the low-frequency "
+                        "limits (default E2, a guitar)")
+    p.add_argument("--styles", default="plucked,strummed",
+                   help=f"how it is played, comma-separated from {', '.join(STYLES)} (default plucked,strummed)")
     p.add_argument("--low-cut", type=float, metavar="HZ", help="build a low-cut into both IRs")
     p.add_argument("--no-check", action="store_true", help="skip the held-out quality check (faster)")
     p.add_argument("--stage-notch", type=float, nargs="?", const=0.0, metavar="HZ",
