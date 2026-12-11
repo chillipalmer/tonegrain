@@ -15,7 +15,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
-from .. import capture, instrument
+from .. import capture, instrument, pedals
 from ..irpack import (IR_LENGTHS_MS, PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, length_guide, make_pedal_irs, pair_files,
                       role_of, take_label, taps_for_ms)
 
@@ -296,6 +296,19 @@ class AppApi:
         """The IR lengths on offer, each with its likely loader latency and what it buys."""
         return [length_guide(ms) for ms in IR_LENGTHS_MS]
 
+    def pedal_choices(self) -> list[dict]:
+        """Every pedal with its lengths; each length carries its latency and what it buys."""
+        out = []
+        for p in pedals.PEDALS:
+            d = p.to_dict()
+            for ln in d["lengths"]:
+                g = length_guide(ln["ms"])
+                ln.setdefault("latency_ms", g["latency_ms"])
+                ln["latency_source"] = "published" if ln["taps"] in dict(p.latency_ms) else "typical"
+                ln["text"] = g["text"]
+            out.append(d)
+        return out
+
     def instrument_choices(self) -> dict:
         """Presets, the notes for the lowest-note picker, and the playing styles."""
         return {"presets": [{"key": p.key, "label": p.label, "lowest_hz": round(instrument.note_hz(p.lowest), 2),
@@ -410,6 +423,18 @@ class AppApi:
     # ---------------------------------------------------------------- the work
 
     @staticmethod
+    def length_from(raw: dict) -> dict:
+        """The pedal, sample rate and IR length (in samples at that rate) from the options."""
+        p = pedals.pedal(raw.get("pedal"))
+        taps = raw.get("ir_taps")
+        taps = int(float(taps)) if taps not in (None, "") else None
+        if taps is None and raw.get("ir_ms") not in (None, ""):  # settings saved before the pedal menu
+            taps = taps_for_ms(float(raw["ir_ms"]), p.rate)
+        if taps not in p.lengths:
+            taps = p.default
+        return {"pedal": p.key, "rate": p.rate, "taps": taps}
+
+    @staticmethod
     def setup_from(raw: dict) -> "instrument.InstrumentSetup":
         """The lowest note (a note name or Hz) and the ticked playing styles; a guitar when not given."""
         lowest = raw.get("lowest_hz")
@@ -444,7 +469,7 @@ class AppApi:
             stage_notch_db=num("stage_notch_db") or 6.0,
             stage_low_cut_hz=num("stage_low_cut_hz") if raw.get("stage_low_cut_on") else None,
             check_holdout=bool(raw.get("check", True)),
-            taps=taps_for_ms(num("ir_ms") or 200.0),
+            **cls.length_from(raw),
             keep_level=bool(raw.get("keep_level", True)),
             setup=cls.setup_from(raw),
         )

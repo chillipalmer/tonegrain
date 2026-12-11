@@ -384,8 +384,11 @@
     <label for="name">Name</label>
     <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
-    <label for="ir_ms">IR length</label>
-    <div class="row"><select id="ir_ms"></select><span class="hint" id="irLat"></span></div>
+    <label for="pedal">Pedal</label>
+    <div class="row"><select id="pedal"></select><span class="hint" id="pedalNote"></span></div>
+
+    <label for="ir_taps">IR length</label>
+    <div class="row"><select id="ir_taps"></select><span class="hint" id="irLat"></span></div>
     <span></span><span class="hint" id="irWhat"></span>
 
     <label><input type="checkbox" id="stage" checked> Stage IR</label>
@@ -438,7 +441,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["ir_ms", "preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["pedal", "ir_taps", "preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -557,7 +560,7 @@ function showResult(r) {
   if (shorter.length) {
     const full = x && "studio" in x ? x.studio : c ? c.pedal_ir : null;
     score += `<div class="sub2" style="margin-top:6px">If the pedal's IR length is set shorter (lower latency): `
-      + (full !== null ? `${len.ms} ms ${full.toFixed(1)} dB, ` : "")
+      + (full !== null ? `${Math.round(len.ms)} ms ${full.toFixed(1)} dB, ` : "")
       + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</div>";
   }
   const techs = (c && c.techniques) || {};
@@ -581,7 +584,7 @@ function showResult(r) {
     const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : tech ? variant[0].toUpperCase() + variant.slice(1) + " IR" : base;
     const sh = r.stage_shaping || {};
     const extras = [sh.notch_hz ? `${sh.notch_db} dB notch at ${Math.round(sh.notch_hz)} Hz` : "", sh.low_cut_hz ? `low-cut ${sh.low_cut_hz} Hz` : ""].filter(Boolean);
-    const meta = tech ? `${variant} playing only · ${len.ms} ms` : variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${len.ms} ms · 48 kHz · 24-bit`;
+    const meta = tech ? `${variant} playing only · ${Math.round(len.ms)} ms` : variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${Math.round(len.ms)} ms · ${(len.rate || 48000) / 1000} kHz · 24-bit`;
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";
@@ -598,7 +601,7 @@ function showResult(r) {
   if (rest.length) notes += `<details><summary>${rest.length} note${rest.length === 1 ? "" : "s"} about the recording</summary><ul>${rest.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
-    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to ${len.ms} ms (or its longest, if that's less)${len.latency_ms ? `. Expect about ${len.latency_ms} ms of latency on a typical pedal; the IR itself adds under 0.1 ms` : ""}. Use the stage IR if the body resonance feeds back.</div>
+    <div class="pedal">To use it live: load the IR into ${len.pedal && len.pedal !== "Other / not listed" ? esc(len.pedal) : "your IR pedal"} at ${(len.rate || 48000) / 1000} kHz, import it with the original offset, and set the IR length to ${Math.round(len.ms)} ms (or its longest, if that's less)${len.latency_ms ? `. Expect about ${len.latency_ms} ms of latency${len.latency_source === "published" ? " (the pedal's published figure)" : " on a typical pedal"}; the IR itself adds under 0.1 ms` : ""}. Use the stage IR if the body resonance feeds back.</div>
     <div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div>
     <div class="resnotes">${notes}</div>
     <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
@@ -851,11 +854,11 @@ const Inst = {
 
   async wire(api) {
     this.api = api;
-    const lens = await api.ir_lengths();
-    $("ir_ms").innerHTML = lens.map(l => `<option value="${l.ms}">${l.ms} ms</option>`).join("");
-    $("ir_ms").value = "200";
-    this.lengths = lens;
-    $("ir_ms").onchange = () => this.showLength();
+    this.pedals = await api.pedal_choices();
+    $("pedal").innerHTML = this.pedals.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
+    $("pedal").onchange = () => this.fillLengths(null);
+    $("ir_taps").onchange = () => this.showLength();
+    this.fillLengths(null);
     const c = await api.instrument_choices();
     this.presets = c.presets;
     $("preset").innerHTML += c.presets.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
@@ -866,11 +869,27 @@ const Inst = {
     for (const s of this.STYLES) $("style_" + s).onchange = () => { this.matchPreset(); this.refresh(false); };
   },
 
-  // the chosen IR length: likely latency on a typical pedal, and what the length buys
+  pedal() { return (this.pedals || []).find(p => p.key === $("pedal").value) || (this.pedals || [])[0]; },
+
+  // the pedal sets the sample rate and which lengths are offered; keep a saved length when the pedal has it
+  fillLengths(keep) {
+    const p = this.pedal();
+    if (!p) return;
+    $("ir_taps").innerHTML = p.lengths.map(l => `<option value="${l.taps}">${esc(l.label)}</option>`).join("");
+    const want = keep != null && p.lengths.some(l => String(l.taps) === String(keep)) ? String(keep) : String(p.default);
+    $("ir_taps").value = want;
+    $("pedalNote").textContent = [p.rate !== 48000 ? `${p.rate / 1000} kHz` : "", p.note].filter(Boolean).join(" · ");
+    this.showLength();
+  },
+
+  // the chosen IR length: likely latency, and what the length buys
   showLength() {
-    const l = (this.lengths || []).find(x => String(x.ms) === $("ir_ms").value);
+    const p = this.pedal();
+    const l = p && p.lengths.find(x => String(x.taps) === $("ir_taps").value);
     if (!l) return;
-    $("irLat").textContent = `about ${l.latency_ms} ms latency on a typical IR pedal (pedals differ; the IR itself adds under 0.1 ms)`;
+    $("irLat").textContent = l.latency_source === "published"
+      ? `${l.latency_ms} ms latency on this pedal at this length (its published figure)`
+      : `about ${l.latency_ms} ms latency on a typical IR pedal (pedals differ; the IR itself adds under 0.1 ms)`;
     $("irWhat").textContent = l.text;
   },
 
@@ -1244,7 +1263,7 @@ function wire() {
     const r = await api.make(readOptions());
     if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
   };
-  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.showLength(); Inst.refresh(false); render(st); });
+  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.fillLengths((st.options || {}).ir_taps); Inst.refresh(false); render(st); });
   rec.wire(api);
 }
 
