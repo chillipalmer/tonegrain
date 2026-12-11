@@ -30,7 +30,7 @@ from .audio import OUTPUT_CEILING_DBFS, STANDARD_RATE, write_wav
 from .fir import frequency_response_db
 from .instrument import InstrumentSetup
 from .pedals import pedal as pedal_by_key
-from .metrics import compare
+from .metrics import compare, long_term_spectra
 from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
 from .profile import SUFFIX
 from .render import convolve
@@ -283,6 +283,8 @@ class PedalIrResult:
     warnings: list[str] = field(default_factory=list)
     length: dict = field(default_factory=dict)  # IR length, likely loader latency and what the length buys
     technique_irs: list[str] = field(default_factory=list)  # techniques ("bowed", "plucked") given their own IR
+    spectra: dict | None = None  # average spectra of pickup, simple EQ, IR and mic, for the results graph
+    curves: dict | None = None  # the written IRs' and the simple EQ's responses, for the results graph
 
 
 def _safe_name(s: str) -> str:
@@ -447,6 +449,10 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
     out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps_at(sr), fmin)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
     out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
+    cands = {"pickup": xs, "ir": convolve(x, ir)[:n][held]}
+    if b is not None:
+        cands["eq"] = convolve(x, b)[:n][held]
+    out["spectra"] = {**long_term_spectra(cands, ms, sr, xs, fmin), "fair": True}
     if masks:
         tech = _technique_scores(x, mic, held, trn, ir, masks, take, opts, log)
         if tech:
@@ -505,6 +511,32 @@ def check_on_take(irs: dict[str, Path], pickup_path: str | Path, mic_path: str |
         if variant == "studio":
             out["shorter"] = _length_scores(ir, x, mic, everything, sr, len(ir), fmin)
     return out
+
+
+def _curves(irs: dict[str, np.ndarray], baseline: np.ndarray | None, rate: int, fmin: float) -> dict:
+    """Magnitude responses of the written IRs and the simple EQ, for the results graph."""
+    grid = np.geomspace(fmin, min(16000.0, 0.45 * rate), 240)
+    out = {k: frequency_response_db(h, grid, rate) for k, h in irs.items()}
+    if baseline is not None:
+        out["eq"] = frequency_response_db(baseline, grid, rate)
+    return {"hz": [round(float(f), 1) for f in grid],
+            "curves": {k: [round(float(v), 2) for v in c] for k, c in out.items()}}
+
+
+def _take_spectra(take: Take, studio, voicing, opts: PedalIrOptions) -> dict | None:
+    """Spectra on the whole take, when there was no held-out check to take them from."""
+    from .align import apply_alignment, estimate_alignment
+
+    sr = take.pickup.sample_rate
+    n = min(len(take.pickup.data), len(take.mic.data))
+    x = take.pickup.data[:n]
+    mic = apply_alignment(take.mic.data[:n], estimate_alignment(x, take.mic.data[:n], sr))[:n]
+    h, b, _ = profile_at_rate(studio, sr, allow_resample=True, voicing=voicing)
+    h, _ = truncate_ir(h, opts.taps_at(sr), sr, opts.setup.limits.fmin_hz)
+    cands = {"pickup": x, "ir": convolve(x, h)[:n]}
+    if b is not None:
+        cands["eq"] = convolve(x, b)[:n]
+    return {**long_term_spectra(cands, mic, sr, x, opts.score_fmin), "fair": False}
 
 
 def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str | Path,
@@ -627,6 +659,13 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         log(f"wrote {path.name}: {opts.taps} samples ({1000 * opts.taps / opts.rate:.0f} ms), "
             f"{opts.rate} Hz, 24-bit; error vs full filter {t['rms_db']:.2f} dB RMS")
 
+    result.curves = _curves({v: h * scale for v, h in irs.items()},
+                            profile_at_rate(studio, opts.rate, allow_resample=True, voicing=voicing)[1],
+                            opts.rate, opts.setup.limits.fmin_hz)
+    result.spectra = (result.check or {}).pop("spectra", None)
+    if result.spectra is None:  # no held-out check: show the take itself, which the IRs were trained on
+        result.spectra = _take_spectra(take, studio, voicing, opts)
+
     if opts.check_take:
         other_p, other_m = opts.check_take
         log(f"checking the IRs on another take, {take_name(other_p)}, which they were not trained on")
@@ -652,6 +691,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
         "ir_length": result.length, "technique_irs": result.technique_irs,
+        "graph": {"spectra": result.spectra, "curves": result.curves},
         "suggested_notch_hz": result.suggested_notch_hz, "pickup_headroom": result.headroom, "stage_shaping": result.stage_shaping,
         "warnings": result.warnings,
     }, indent=2) + "\n")

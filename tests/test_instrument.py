@@ -168,3 +168,28 @@ def test_bowed_and_plucked_get_their_own_ir_only_when_it_helps(tmp_path, differ)
         assert any(n.endswith(f"{r.technique_irs[0]}.wav") for n in names)
     else:
         assert r.technique_irs == [] and names == ["t - studio.wav"]
+
+
+def test_results_graph_data(tmp_path):
+    from tonegrain.audio import write_wav
+    from tonegrain.irpack import make_pedal_irs
+    from tonegrain.library import result_of
+    from tonegrain.synthetic import make_pair
+
+    pair = make_pair(seed=71, duration_s=70.0, scenario="guitar")
+    write_wav(tmp_path / "g - DI.wav", pair.pickup, pair.sample_rate)
+    write_wav(tmp_path / "g - Mic.wav", pair.mic, pair.sample_rate)
+    r = make_pedal_irs(tmp_path / "g - DI.wav", tmp_path / "g - Mic.wav", tmp_path / "out", PedalIrOptions(),
+                       log=lambda _m: None)
+    sp = r.spectra
+    assert sp["fair"] and set(sp["curves"]) == {"mic", "pickup", "ir", "eq"}
+    assert all(len(v) == len(sp["hz"]) == len(sp["scored"]) for v in sp["curves"].values())
+    assert max(sp["curves"]["mic"]) == 0.0
+
+    def err(k):  # the IR should sit closer to the mic than the bare pickup, in the scored bands
+        return np.mean([abs(a - m) for a, m, s in zip(sp["curves"][k], sp["curves"]["mic"], sp["scored"]) if s])
+
+    assert err("ir") < err("pickup")
+    assert set(r.curves["curves"]) == {"studio", "stage", "eq"}
+    again = result_of(r.out_dir)
+    assert again["spectra"] == sp and again["curves"] == r.curves
