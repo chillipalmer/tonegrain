@@ -89,6 +89,9 @@ def length_guide(length_ms: float) -> dict:
                 "Only if your loader takes IRs this long.")
     return {"ms": length_ms, "latency_ms": loader_latency_ms(length_ms),
             "detail_hz": round(1000.0 / length_ms, 1), "text": what}
+TECHNIQUE_GAP_DB = 0.3  # a technique's own IR must beat the shared one by this much to be exported (initial guess)
+MIN_TECHNIQUE_HELD_S = 4.0  # held-out playing a technique needs before it is scored on its own
+MIN_TECHNIQUE_TRAIN_S = 10.0  # ...and training audio for its own IR
 GUARD_S = 0.25  # training audio this close to a held-out slice is dropped, so no analysis frame straddles both
 
 _PICKUP_WORDS = {"di", "pickup", "pu", "piezo", "pickups", "line", "ug", "undersaddle"}
@@ -272,6 +275,7 @@ class PedalIrResult:
     stage_shaping: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     length: dict = field(default_factory=dict)  # IR length, likely loader latency and what the length buys
+    technique_irs: list[str] = field(default_factory=list)  # techniques ("bowed", "plucked") given their own IR
 
 
 def _safe_name(s: str) -> str:
@@ -337,7 +341,62 @@ def _length_scores(ir: np.ndarray, x: np.ndarray, mic: np.ndarray, sel: np.ndarr
     return out
 
 
-def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None]) -> dict | None:
+def technique_masks(pickup_path: str | Path, n: int, sample_rate: int) -> dict[str, np.ndarray]:
+    """Per playing technique ("plucked", "bowed"), a sample mask of the guided steps that used only it.
+
+    Read from the take's ``take.json`` (written by the app). Empty unless the take has
+    steps of at least two techniques, so single-technique instruments are unaffected.
+    """
+    tj = Path(pickup_path).parent / "take.json"
+    if not tj.exists():
+        return {}
+    try:
+        steps = json.loads(tj.read_text()).get("steps") or []
+    except (OSError, ValueError):
+        return {}
+    masks: dict[str, np.ndarray] = {}
+    t = 0.0
+    for st in steps:
+        end = t + float(st.get("seconds", 0.0))
+        tech = st.get("technique") or ""
+        if tech:
+            m = masks.setdefault(tech, np.zeros(n, dtype=bool))
+            m[int(t * sample_rate): min(n, int(end * sample_rate))] = True
+        t = end
+    return masks if len(masks) >= 2 else {}
+
+
+def _technique_scores(x: np.ndarray, mic: np.ndarray, held: np.ndarray, trn: np.ndarray, ir: np.ndarray,
+                      masks: dict[str, np.ndarray], take: Take, opts: PedalIrOptions,
+                      log: Callable[[str], None]) -> dict:
+    """The shared IR against an IR trained on one technique alone, both on that technique's held-out slices."""
+    from .audio import Signal
+
+    sr, n, fmin = take.pickup.sample_rate, len(x), opts.score_fmin
+    y = convolve(x, ir)[:n]
+    out = {}
+    for tech, m in masks.items():
+        h_t, tr_t = held & m, trn & m
+        if np.count_nonzero(h_t) < MIN_TECHNIQUE_HELD_S * sr or np.count_nonzero(tr_t) < MIN_TECHNIQUE_TRAIN_S * sr:
+            continue
+        sub = Take(Signal(np.ascontiguousarray(x[tr_t]), sr, take.pickup.source, take.pickup.channel, take.pickup.sha256),
+                   Signal(np.ascontiguousarray(mic[tr_t]), sr, take.mic.source, take.mic.channel, take.mic.sha256))
+        prof = train([sub], opts.train_settings(), "check-" + tech, variants=("studio",), log=lambda _m: None)[0]
+        h, _, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
+        own = _as_written(h, opts.taps, sr, opts.keep_level, opts.setup.limits.fmin_hz)
+        xs, ms = x[h_t], mic[h_t]
+        out[tech] = {"seconds": round(float(np.count_nonzero(h_t)) / sr, 1),
+                     "raw_pickup": round(float(compare(xs, ms, sr, gate=xs, fmin=fmin)["lsd_db"]), 2),
+                     "shared_ir": round(float(compare(y[h_t], ms, sr, gate=xs, fmin=fmin)["lsd_db"]), 2),
+                     "own_ir": round(float(compare(convolve(x, own)[:n][h_t], ms, sr, gate=xs, fmin=fmin)["lsd_db"]), 2)}
+        t = out[tech]
+        log(f"{tech} passages ({t['seconds']:.0f} s held out): shared IR {t['shared_ir']:.2f} dB, "
+            f"an IR trained on {tech} only {t['own_ir']:.2f} dB, raw pickup {t['raw_pickup']:.2f} dB")
+    return out
+
+
+def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
+                   masks: dict[str, np.ndarray] | None = None) -> dict | None:
     """Score the IR on held-out slices of the take, as the exported WAV.
 
     Every learned parameter, alignment included, comes from the training part
@@ -381,6 +440,10 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None])
     out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps, fmin)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
     out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
+    if masks:
+        tech = _technique_scores(x, mic, held, trn, ir, masks, take, opts, log)
+        if tech:
+            out["techniques"] = tech
     return out
 
 
@@ -461,8 +524,9 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
         result.warnings.insert(0, advice(result.headroom))
 
+    masks = technique_masks(pickup_path, min(len(take.pickup.data), len(take.mic.data)), sr)
     if opts.check_holdout:
-        result.check = _holdout_check(take, opts, log)
+        result.check = _holdout_check(take, opts, log, masks)
         if result.check:
             c = result.check
             log("quality check (lower is closer to the mic): raw pickup "
@@ -515,7 +579,29 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate, opts.setup.limits.fmin_hz)
         p.save(out_dir / f"{name}{'' if p.variant == 'studio' else '.stage'}{SUFFIX}")
 
-    # one common scale, only if still needed, so both IRs fit the fixed-point ceiling and stay level-matched
+    # a technique whose own IR came out clearly closer than the shared one also gets that IR
+    for tech, sc in ((result.check or {}).get("techniques") or {}).items():
+        if sc["own_ir"] > sc["shared_ir"] - TECHNIQUE_GAP_DB:
+            continue
+        from .audio import Signal
+
+        m = masks[tech]
+        n = len(m)
+        sub = Take(Signal(np.ascontiguousarray(take.pickup.data[:n][m]), sr, take.pickup.source, take.pickup.channel,
+                          take.pickup.sha256),
+                   Signal(np.ascontiguousarray(take.mic.data[:n][m]), sr, take.mic.source, take.mic.channel,
+                          take.mic.sha256))
+        log(f"{tech} playing: an IR of its own scored {sc['shared_ir'] - sc['own_ir']:.2f} dB closer to the mic, "
+            f"so it gets one (trained on its {np.count_nonzero(m) / sr:.0f} s)")
+        tp = train([sub], opts.train_settings(), f"{name} {tech}", {"source": "make-irs", "technique": tech},
+                   ("studio",), log=lambda _m: None)[0]
+        h, _, _ = profile_at_rate(tp, opts.rate, allow_resample=True, voicing=voicing)
+        if opts.keep_level:
+            h, _ = fit_peak(h, opts.rate, ceiling)
+        irs[tech], result.truncation[tech] = truncate_ir(h, opts.taps, opts.rate, opts.setup.limits.fmin_hz)
+        result.technique_irs.append(tech)
+
+    # one common scale, only if still needed, so all IRs fit the fixed-point ceiling and stay level-matched
     peak = max(float(np.max(np.abs(h))) for h in irs.values())
     scale = min(1.0, ceiling / peak * (1 - 1e-9))  # a hair under, so rounding can't land on the ceiling
     result.makeup_gain_db = round(float(-20 * np.log10(scale)), 2)
@@ -552,7 +638,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         "instrument_setup": opts.setup.to_dict(),
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
-        "ir_length": result.length,
+        "ir_length": result.length, "technique_irs": result.technique_irs,
         "suggested_notch_hz": result.suggested_notch_hz, "pickup_headroom": result.headroom, "stage_shaping": result.stage_shaping,
         "warnings": result.warnings,
     }, indent=2) + "\n")
@@ -570,7 +656,8 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              f"  {name} - studio.wav   full correction",
              f"  {name} - stage.wav    boost between {opts.setup.limits.stage_band_hz[0]:g} and "
              f"{opts.setup.limits.stage_band_hz[1]:g} Hz capped at +3 dB, for feedback resistance"
-             if opts.stage else "", "",
+             if opts.stage else None,
+             *[f"  {name} - {t}.wav{' ' * max(1, 9 - len(t))}trained on the {t} playing only" for t in r.technique_irs], "",
              f"Format: WAV, 24-bit, {opts.rate} Hz, exactly {opts.taps} samples "
              f"({1000 * opts.taps / opts.rate:.0f} ms), minimum phase (no added delay).", "",
              "Loading",
@@ -601,6 +688,17 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
                   *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
                   f"  pedal IR    {c['pedal_ir']:.2f} dB",
                   "  (a model trained on the rest of the take, scored as the exported 24-bit WAV)", ""]
+        tech = c.get("techniques") or {}
+        if tech:
+            lines += ["By playing technique (held-out slices of each technique's guided steps)"]
+            for t, sc in tech.items():
+                lines.append(f"  {t:<8}  shared IR {sc['shared_ir']:.2f} dB, an IR of its own {sc['own_ir']:.2f} dB, "
+                             f"raw pickup {sc['raw_pickup']:.2f} dB ({sc['seconds']:.0f} s)")
+            lines.append("  " + (f"{', '.join(r.technique_irs)} also got an IR of its own (at least "
+                                 f"{TECHNIQUE_GAP_DB:g} dB closer); switch to it for that playing."
+                                 if r.technique_irs else
+                                 "One IR suits every technique: no technique's own IR was clearly closer."))
+            lines.append("")
     shorter = (r.cross_check or {}).get("shorter") or (r.check or {}).get("shorter")
     if shorter:
         lines += ["Shorter IR-length settings",
