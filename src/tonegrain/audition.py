@@ -93,9 +93,9 @@ def sections(ir_dir: str | Path) -> dict:
         sig = read_channel(pickup)
         a, b = _loudest_span(sig.data, sig.sample_rate, FALLBACK_SECONDS)
         spans = [{"title": "Loudest part", "start": round(a, 2), "end": round(b, 2)}]
-    from .irpack import take_label
+    from .irpack import take_name
 
-    return {"pickup": str(pickup), "mic": str(mic), "fair": fair, "take": take_label(pickup), "sections": spans}
+    return {"pickup": str(pickup), "mic": str(mic), "fair": fair, "take": take_name(pickup), "sections": spans}
 
 
 def render(ir_dir: str | Path, pickup: str | Path, mic: str | Path, start: float, end: float) -> dict[str, np.ndarray]:

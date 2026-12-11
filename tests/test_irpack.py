@@ -151,3 +151,14 @@ def test_stage_notch_low_cut_and_strength(tmp_path):
                                sf.read(str(plain.out_dir / "07 - studio.wav"))[0], atol=1e-6)  # studio untouched
     notes = (r.out_dir / "07 - notes.txt").read_text()
     assert "9 dB notch at 180 Hz" in notes and "strength 0.8" in notes
+
+
+def test_take_name_keeps_the_folder_name_of_an_app_take():
+    from tonegrain.irpack import take_name
+
+    a = "/x/Steel - SDC omni - 2026-12-11 1251/recording/Steel - SDC omni - 2026-12-11 1251 - DI.wav"
+    b = "/x/Steel SDC 2026 12 11 1251/recording/Steel SDC 2026 12 11 1251 - DI.wav"
+    # the word-stripping label made these two different takes read the same
+    assert take_label(a) == take_label(b)
+    assert take_name(a) == "Steel - SDC omni - 2026-12-11 1251" and take_name(a) != take_name(b)
+    assert take_name("/x/07 - DI.wav") == "07"
