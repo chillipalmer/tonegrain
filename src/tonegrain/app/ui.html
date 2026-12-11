@@ -242,7 +242,7 @@
     <circle cx="512" cy="512" r="226" fill="none" stroke="#3b2210" stroke-width="7" stroke-dasharray="14 10"/>
     <circle cx="512" cy="512" r="205" fill="#22130a"/>
     <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512" fill="none" stroke="#f5a94a" stroke-width="26" stroke-linecap="round"/></g></svg>
-  <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms</p></div>
+  <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz</p></div>
 </div>
 
 <div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
@@ -384,6 +384,10 @@
     <label for="name">Name</label>
     <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
+    <label for="ir_ms">IR length</label>
+    <div class="row"><select id="ir_ms"></select><span class="hint" id="irLat"></span></div>
+    <span></span><span class="hint" id="irWhat"></span>
+
     <label><input type="checkbox" id="stage" checked> Stage IR</label>
     <span class="hint" id="stageHint">also make a version with the 80–250 Hz boost capped at +3 dB, for feedback resistance</span>
 
@@ -434,7 +438,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["ir_ms", "preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -548,11 +552,12 @@ function showResult(r) {
       + ("fitted_eq" in x ? `, simple EQ ${x.fitted_eq.toFixed(1)} dB` : "")
       + `, bare pickup ${x.raw_pickup.toFixed(1)} dB. This is the fairest score.</div>`;
   }
-  const shorter = (x && x.shorter) || (c && c.shorter) || [];
+  const len = r.length && r.length.ms ? r.length : {ms: 200, latency_ms: null};
+  const shorter = ((x && x.shorter) || (c && c.shorter) || []).filter(s => s.ms < len.ms);
   if (shorter.length) {
     const full = x && "studio" in x ? x.studio : c ? c.pedal_ir : null;
     score += `<div class="sub2" style="margin-top:6px">If the pedal's IR length is set shorter (lower latency): `
-      + (full !== null ? `200 ms ${full.toFixed(1)} dB, ` : "")
+      + (full !== null ? `${len.ms} ms ${full.toFixed(1)} dB, ` : "")
       + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</div>";
   }
   const cov = r.coverage;
@@ -567,7 +572,7 @@ function showResult(r) {
     const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : base;
     const sh = r.stage_shaping || {};
     const extras = [sh.notch_hz ? `${sh.notch_db} dB notch at ${Math.round(sh.notch_hz)} Hz` : "", sh.low_cut_hz ? `low-cut ${sh.low_cut_hz} Hz` : ""].filter(Boolean);
-    const meta = variant === "stage" ? ["body boost capped", ...extras].join(" · ") : "200 ms · 48 kHz · 24-bit";
+    const meta = variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${len.ms} ms · 48 kHz · 24-bit`;
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";
@@ -584,7 +589,7 @@ function showResult(r) {
   if (rest.length) notes += `<details><summary>${rest.length} note${rest.length === 1 ? "" : "s"} about the recording</summary><ul>${rest.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
-    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to 200 ms. Use the stage IR if the body resonance feeds back.</div>
+    <div class="pedal">To use it live: load the IR into your IR pedal at 48 kHz, import it with the original offset, and set the IR length to ${len.ms} ms (or its longest, if that's less)${len.latency_ms ? `. Expect about ${len.latency_ms} ms of latency on a typical pedal; the IR itself adds under 0.1 ms` : ""}. Use the stage IR if the body resonance feeds back.</div>
     <div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div>
     <div class="resnotes">${notes}</div>
     <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
@@ -837,6 +842,11 @@ const Inst = {
 
   async wire(api) {
     this.api = api;
+    const lens = await api.ir_lengths();
+    $("ir_ms").innerHTML = lens.map(l => `<option value="${l.ms}">${l.ms} ms</option>`).join("");
+    $("ir_ms").value = "200";
+    this.lengths = lens;
+    $("ir_ms").onchange = () => this.showLength();
     const c = await api.instrument_choices();
     this.presets = c.presets;
     $("preset").innerHTML += c.presets.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
@@ -845,6 +855,14 @@ const Inst = {
     $("preset").onchange = () => this.choosePreset();
     $("lowest_hz").onchange = () => { this.matchPreset(); this.refresh(true); };
     for (const s of this.STYLES) $("style_" + s).onchange = () => { this.matchPreset(); this.refresh(false); };
+  },
+
+  // the chosen IR length: likely latency on a typical pedal, and what the length buys
+  showLength() {
+    const l = (this.lengths || []).find(x => String(x.ms) === $("ir_ms").value);
+    if (!l) return;
+    $("irLat").textContent = `about ${l.latency_ms} ms latency on a typical IR pedal (pedals differ; the IR itself adds under 0.1 ms)`;
+    $("irWhat").textContent = l.text;
   },
 
   styles() { return this.STYLES.filter(s => $("style_" + s).checked); },
@@ -925,7 +943,7 @@ const rec = {
 
   setSub(what) {
     const who = [$("instrument").value.trim(), $("microphone").value.trim()].filter(Boolean);
-    $("hdSub").textContent = what ? [...who, what].join(" · ") : "Pickup + mic in, pedal IRs out · 24-bit · 48 kHz · 200 ms";
+    $("hdSub").textContent = what ? [...who, what].join(" · ") : "Pickup + mic in, pedal IRs out · 24-bit · 48 kHz";
   },
 
   labelDate() {
@@ -1217,7 +1235,7 @@ function wire() {
     const r = await api.make(readOptions());
     if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
   };
-  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.refresh(false); render(st); });
+  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.showLength(); Inst.refresh(false); render(st); });
   rec.wire(api);
 }
 

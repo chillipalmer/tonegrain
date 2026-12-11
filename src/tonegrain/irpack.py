@@ -3,7 +3,7 @@
 Used by the ``make-irs`` command and the desktop app. It trains studio and
 stage profiles from one simultaneous pickup + microphone pair with the normal
 training code, then writes impulse responses shaped for a hardware IR loader
-with 200 ms user IRs: WAV, 24-bit, 48 kHz, exactly 9600 samples.
+with user IRs: WAV, 24-bit, 48 kHz, 200 ms (9600 samples) by default; 20 to 500 ms on request.
 
 A pedal-length IR is a truncation of the full 16384-tap minimum-phase filter.
 Minimum phase packs the energy at the start, so a 200 ms cut with a short
@@ -36,8 +36,59 @@ from .render import convolve
 from .voicing import StageShaping, Voicing, apply_stage_shaping, suggest_notch_hz
 
 PEDAL_RATE = STANDARD_RATE  # 48 kHz
-PEDAL_TAPS = 9600  # 200 ms at 48 kHz
-SHORTER_MS = (100, 40)  # shorter IR-length settings some loaders offer for lower latency
+PEDAL_TAPS = 9600  # 200 ms at 48 kHz, the default length
+IR_LENGTHS_MS = (20, 40, 100, 200, 400, 500)  # lengths the app offers; shorter ones are also scored as cuts
+# Latency of one common hardware IR loader at its 40/100/200 ms IR-length settings (its published figures).
+# Loaders differ: this is a rough guide, extended past those points along the nearest segment.
+_LOADER_LATENCY_POINTS = ((40, 2.2), (100, 3.5), (200, 4.8))
+
+
+def ir_ms(taps: int, rate: int = PEDAL_RATE) -> float:
+    return 1000.0 * taps / rate
+
+
+def taps_for_ms(ms: float, rate: int = PEDAL_RATE) -> int:
+    return int(round(ms * rate / 1000))
+
+
+def loader_latency_ms(length_ms: float) -> float:
+    """Rough latency of a typical hardware IR loader running an IR of ``length_ms``.
+
+    The IR itself adds almost nothing (minimum phase: its energy arrives in well under
+    0.1 ms). Loaders process longer IRs in bigger blocks, so their own delay grows
+    with the IR length setting.
+    """
+    pts = _LOADER_LATENCY_POINTS
+    if length_ms <= pts[1][0]:
+        (a, la), (b, lb) = pts[0], pts[1]
+    else:
+        (a, la), (b, lb) = pts[-2], pts[-1]
+    return round(max(1.0, la + (lb - la) * (length_ms - a) / (b - a)), 1)
+
+
+def length_guide(length_ms: float) -> dict:
+    """What the app says about an IR length: likely latency and what the length buys."""
+    # measured on real takes (scores on another take, lower is closer to the mic): on a cavaquinho every
+    # length from 20 to 500 ms scored within about 0.1 dB; on a steel-string guitar 100 ms cost about
+    # 0.25 dB, 40 ms 0.6 to 1.0 dB, while 200 ms is within 0.03 dB of the full filter
+    if length_ms < 40:
+        what = ("Very short, lowest latency. Keeps the overall tone shape but drops the body's low resonances. "
+                "Small, high-tuned instruments barely change; a guitar loses about 1 dB of closeness to the mic, "
+                "and bigger instruments more.")
+    elif length_ms < 100:
+        what = ("Short, low latency. Small, high-tuned instruments barely change; a steel-string guitar loses "
+                "0.6 to 1 dB of closeness to the mic, mostly in the low end and body ring.")
+    elif length_ms < 200:
+        what = "A good compromise: on a steel-string guitar about 0.25 dB less close to the mic than 200 ms."
+    elif length_ms < 400:
+        what = ("Full detail down to about 5 Hz: the whole body resonance of a guitar-sized instrument, within "
+                "0.03 dB of the full filter. The recommended length.")
+    else:
+        what = ("Extra-long, more latency. Holds very narrow, slow-decaying low resonances, which only big bodies "
+                "such as a double bass or cello have. On smaller instruments it sounds the same as 200 ms. "
+                "Only if your loader takes IRs this long.")
+    return {"ms": length_ms, "latency_ms": loader_latency_ms(length_ms),
+            "detail_hz": round(1000.0 / length_ms, 1), "text": what}
 GUARD_S = 0.25  # training audio this close to a held-out slice is dropped, so no analysis frame straddles both
 
 _PICKUP_WORDS = {"di", "pickup", "pu", "piezo", "pickups", "line", "ug", "undersaddle"}
@@ -196,6 +247,8 @@ class PedalIrOptions:
 
     def train_settings(self) -> TrainSettings:
         s = TrainSettings()
+        if self.taps > s.fir.taps:  # an extra-long IR needs a filter at least as long to cut from
+            s.fir.taps = int(2 ** np.ceil(np.log2(self.taps)))
         lim = self.setup.limits
         s.estimate.fmin_hz = lim.fmin_hz
         s.estimate.reference_band_hz = (lim.fmin_hz, s.estimate.reference_band_hz[1])
@@ -218,6 +271,7 @@ class PedalIrResult:
     headroom: dict | None = None
     stage_shaping: dict = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    length: dict = field(default_factory=dict)  # IR length, likely loader latency and what the length buys
 
 
 def _safe_name(s: str) -> str:
@@ -273,7 +327,7 @@ def _length_scores(ir: np.ndarray, x: np.ndarray, mic: np.ndarray, sel: np.ndarr
                    full_taps: int, fmin: float) -> list[dict]:
     """Score the written IR as a loader plays it at shorter length settings (its first N ms, cut off)."""
     out = []
-    for ms in SHORTER_MS:
+    for ms in sorted((m for m in IR_LENGTHS_MS if m <= 100), reverse=True):
         taps = int(round(ms * sr / 1000))
         if taps >= full_taps:
             continue
@@ -392,6 +446,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     out_dir = Path(out_root) / name
     out_dir.mkdir(parents=True, exist_ok=True)
     result = PedalIrResult(out_dir)
+    result.length = length_guide(ir_ms(opts.taps, opts.rate))
 
     log(f"reading {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic)")
     take = load_take(str(pickup_path), str(mic_path))
@@ -497,6 +552,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
         "instrument_setup": opts.setup.to_dict(),
         "makeup_gain_db": result.makeup_gain_db, "truncation": result.truncation,
         "quality_check_lsd_db": result.check, "other_take_check_lsd_db": result.cross_check,
+        "ir_length": result.length,
         "suggested_notch_hz": result.suggested_notch_hz, "pickup_headroom": result.headroom, "stage_shaping": result.stage_shaping,
         "warnings": result.warnings,
     }, indent=2) + "\n")
@@ -519,7 +575,11 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              f"({1000 * opts.taps / opts.rate:.0f} ms), minimum phase (no added delay).", "",
              "Loading",
              "  - Import with the loader's original offset. Don't let it trim or shift the start of the IR.",
-             "  - Set the loader's IR length to its maximum (200 ms); shorter settings cut the low end.", ""]
+             f"  - Set the loader's IR length to {ir_ms(opts.taps, opts.rate):.0f} ms (or its maximum, if lower); "
+             "shorter settings cut the low end.",
+             f"  - Likely latency on a typical hardware loader at this length: about "
+             f"{loader_latency_ms(ir_ms(opts.taps, opts.rate)):.1f} ms (the IR itself adds under 0.1 ms; "
+             "check your loader's figures).", ""]
     if r.peak_fit_hz:
         lines += ["Level",
                   "  The filter's first sample would have gone over full scale. A treble all-pass",

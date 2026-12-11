@@ -16,7 +16,8 @@ import numpy as np
 import soundfile as sf
 
 from .. import capture, instrument
-from ..irpack import PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, make_pedal_irs, pair_files, role_of, take_label
+from ..irpack import (IR_LENGTHS_MS, PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, length_guide, make_pedal_irs, pair_files,
+                      role_of, take_label, taps_for_ms)
 
 AUDIO_SUFFIXES = {".wav", ".wave", ".aif", ".aiff", ".flac"}
 
@@ -291,6 +292,10 @@ class AppApi:
         return [{"seconds": s.seconds, "title": s.title, "detail": s.detail, "silent": s.silent}
                 for s in capture.playing_script(minutes, tuple(styles or ("plucked", "strummed")))]
 
+    def ir_lengths(self) -> list[dict]:
+        """The IR lengths on offer, each with its likely loader latency and what it buys."""
+        return [length_guide(ms) for ms in IR_LENGTHS_MS]
+
     def instrument_choices(self) -> dict:
         """Presets, the notes for the lowest-note picker, and the playing styles."""
         return {"presets": [{"key": p.key, "label": p.label, "lowest_hz": round(instrument.note_hz(p.lowest), 2),
@@ -439,6 +444,7 @@ class AppApi:
             stage_notch_db=num("stage_notch_db") or 6.0,
             stage_low_cut_hz=num("stage_low_cut_hz") if raw.get("stage_low_cut_on") else None,
             check_holdout=bool(raw.get("check", True)),
+            taps=taps_for_ms(num("ir_ms") or 200.0),
             keep_level=bool(raw.get("keep_level", True)),
             setup=cls.setup_from(raw),
         )
@@ -630,6 +636,7 @@ class AppApi:
             "headroom": r.headroom,
             "stage_shaping": r.stage_shaping,
             "truncation": r.truncation,
+            "length": r.length,
             "warnings": r.warnings + ((self._take_info or {}).get("notes") or []),
             "recording": (self._take_info or {}).get("raw"),
             "coverage": (self._take_info or {}).get("coverage"),
