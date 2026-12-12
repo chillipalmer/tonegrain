@@ -66,6 +66,9 @@ class _Bridge:
     def library_notes(self, path, notes): return self._api.library_notes(path, notes)
     def library_favourite(self, path, on=True): return self._api.library_favourite(path, on)
     def library_remake(self, path, options): return self._api.library_remake(path, options)
+    def instrument_choices(self): return self._api.instrument_choices()
+    def instrument_info(self, options): return self._api.instrument_info(options)
+    def pedal_choices(self): return self._api.pedal_choices()
 
 
 def main() -> int:
