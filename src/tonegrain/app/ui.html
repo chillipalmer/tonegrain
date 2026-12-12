@@ -196,15 +196,15 @@
   .listen input[type=range] { width: 110px; accent-color: var(--accent); }
   .listen select { border-radius: 14px; padding: 3px 10px; }
   /* results */
-  .res { display: grid; grid-template-columns: 200px 1fr; gap: 22px; align-items: center; margin-top: 6px; }
-  .donehole { position: relative; width: 290px; height: 290px; zoom: .68; }
-  .panes { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .res { display: grid; grid-template-columns: 180px 1fr; gap: 32px; align-items: center; margin-top: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--panel-line); }
+  .donehole { position: relative; width: 290px; height: 290px; zoom: .62; }
+  .panes { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
   .panes .sp { flex: 1; }
   .panes .seg button { font-size: 12px; padding: 4px 12px; }
   .panes button.primary { padding: 6px 20px; font-size: 13px; }
   .panes > button:not(.primary) { border-radius: 16px; padding: 5px 14px; }
-  .pane { margin-top: 8px; }
-  .pane .fgraph { margin-top: 0; }
+  .pane { margin-top: 16px; }
+  .pane .fgraph { margin-top: 0; max-width: 600px; }
   .pane .ghead h4 { display: none; }
   .donehole svg { position: absolute; inset: 0; }
   .donehole .in { position: absolute; inset: 40px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3a2213, #160b05 72%);
@@ -215,12 +215,12 @@
   .donehole .s { font-size: 12.5px; color: #e3c89d; }
   .score h3 { margin: 0 0 2px; font: 700 18px Georgia, serif; }
   .score .sub2 { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-  .bar { display: grid; grid-template-columns: 96px 1fr 58px; gap: 10px; align-items: center; margin: 5px 0; font-size: 12.5px; }
+  .bar { display: grid; grid-template-columns: 96px 1fr 58px; gap: 10px; align-items: center; margin: 7px 0; font-size: 12.5px; }
   .bar .tr { height: 12px; border-radius: 6px; background: rgba(123,74,32,.15); overflow: hidden; }
   .bar .tr i { display: block; height: 100%; border-radius: 6px; }
   .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
   .bar.best { font-weight: 700; } .bar.best .v { color: var(--text); }
-  .cards { display: flex; gap: 12px; margin-top: 10px; }
+  .cards { display: flex; gap: 14px; margin-top: 14px; }
   .card { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 9px 12px; font-size: 12px; }
   .card b { display: block; font: 700 14px Georgia, serif; margin-bottom: 1px; }
   .card .m { color: var(--muted); }
@@ -233,7 +233,7 @@
   .fgraph svg { width: 100%; height: auto; display: block; margin-top: 6px; }
   .fgraph svg text { font-size: 10.5px; fill: var(--muted); }
   .fgraph svg text.lab { font-size: 11px; font-weight: 650; fill: var(--text); }
-  .fgraph .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; margin-top: 4px; }
+  .fgraph .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; margin-top: 8px; }
   .fgraph .legend button.lg { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 11.5px; color: var(--text);
                               background: transparent; border: 1px solid var(--card-line); border-radius: 12px; padding: 2px 9px; cursor: pointer; }
   .fgraph .legend button.lg.off { opacity: .45; text-decoration: line-through; border-style: dashed; }
@@ -299,7 +299,7 @@
 
 <div class="panel" id="instPanel" title="The lowest note sets the low-frequency limits: choose it, or press Play it and play it. The playing styles choose what the guided take asks for.">
   <div class="row">
-    <span>Instrument type</span><select id="preset"><option value="">Other (set below)</option></select>
+    <span>Instrument type</span><select id="preset"><option value="">Other: choose the note and styles yourself</option></select>
     <span>Lowest note</span><select id="lowest_hz"></select><button id="hearNote" title="Listen on the pickup for a few seconds while you play your lowest note">Play it</button>
     <span class="styles">Played:
       <label><input type="checkbox" id="style_plucked" checked> plucked</label>
@@ -1127,22 +1127,29 @@ const Inst = {
   // listen for a few seconds while the player plays their lowest note, then pick it in the menu
   async hearNote() {
     const msg = t => { $("noteMsg").textContent = t; $("noteMsg").classList.toggle("hidden", !t); };
+    if (rec.recording) return;
+    // before the inputs are in use, Play it opens the ones chosen on the Inputs step just for the listen,
+    // then closes them again, so the screen stays where it is
+    let borrowed = false;
     if (!rec.inputsOpen) {
-      // on the Inputs step, Play it uses the inputs chosen there (and moves on to the level check)
       if ($("recordMode").classList.contains("hidden")) { msg("Play it listens through your interface: open the Record tab to use it."); return; }
       if (!$("dev").value) { msg("No interface found to listen on. Choose the note in the menu."); return; }
-      await rec.useInputs();
-      if (!rec.inputsOpen) { msg("Couldn't open the inputs. Check them below, or choose the note in the menu."); return; }
+      if ($("chP").value === $("chM").value) { msg("Pick two different inputs below first."); return; }
+      const o = await this.api.open_inputs(Number($("dev").value), Number($("chP").value), Number($("chM").value), 0);
+      if (!o.ok) { msg("Couldn't open the inputs: " + o.error); return; }
+      borrowed = true;
+      $("useInputs").disabled = true;
     }
-    if (rec.recording) return;
+    const done = async () => { if (borrowed) { await this.api.close_inputs(); $("useInputs").disabled = false; } };
     const st = await this.api.note_listen_start();
-    if (!st.ok) { msg(st.error); return; }
+    if (!st.ok) { msg(st.error); await done(); return; }
     $("hearNote").disabled = true;
     for (let s = NOTE_LISTEN_S; s > 0; s--) {
       msg(`Listening… play your lowest note two or three times and let it ring (${s})`);
       await new Promise(r => setTimeout(r, 1000));
     }
     const r = await this.api.note_listen_result();
+    await done();
     $("hearNote").disabled = false;
     if (!r.ok) { msg(r.error + " Press Play it to try again, or choose the note in the menu."); return; }
     const opts = [...$("lowest_hz").options];
