@@ -8,7 +8,10 @@ gets exactly that many rather than a rounder, shorter number of
 milliseconds.
 
 The figures come from each maker's documentation, support pages or user
-forums, checked in December 2026. Loaders change with firmware updates, so
+forums, checked in December 2026. Every listed loader accepts 24-bit, 48 kHz
+WAV except the one that only takes 96 kHz. Several also take 44.1 or 96 kHz,
+16-bit or 32-bit float, so the IRs are written at 48 kHz, 24-bit where that
+works, and one editor converts every IR to 16-bit itself. Loaders change with firmware updates, so
 "Other" keeps every length and rate available.
 """
 
@@ -78,7 +81,7 @@ PEDALS = (
     Pedal("opus", "Opus", 48000, _ms(40, 100, 200), 9600,
           "Set Global, Audio Performance to the same length; its default plays only the first 40 ms.",
           latency_ms=((1920, 2.2), (4800, 3.5), (9600, 4.8))),
-    Pedal("cab_m", "Two Notes C.A.B. M / M+", 48000, _ms(200), 9600,
+    Pedal("cab_m", "Two Notes C.A.B. M / M+", 48000, _ms(20, 40, 100, 200), 9600,
           "Load the IR into a mic slot with the amp and power amp sections off."),
     Pedal("tc_impulse", "TC Electronic Impulse", 48000, _ms(200), 9600),
     Pedal("boss_ir200", "Boss IR-200", 48000, _ms(200, 500), 9600,
@@ -87,7 +90,8 @@ PEDALS = (
           "Only accepts 96 kHz files, so these IRs are resampled from the 48 kHz filter with the same "
           "high-quality resampler as everywhere else. Use Amp Bypass so only the IR shapes the sound."),
     Pedal("helix", "Line 6 Helix / HX Stomp / Pod Go", 48000, (1024, 2048), 2048,
-          "Choose the 2048-sample IR block. The pedal shortens anything longer."),
+          "Choose the 2048-sample IR block. The pedal shortens anything longer, and its editor stores IRs "
+          "as 16-bit, 48 kHz."),
     Pedal("axefx3", "Fractal Axe-Fx III", 48000, (2048, 8192), 8192,
           "Import as UltraRes (about 170 ms); a normal import keeps only 2048 samples."),
     Pedal("fm", "Fractal FM3 / FM9", 48000, (1024,), 1024, "Standard IRs are 1024 samples."),
