@@ -92,7 +92,7 @@ def cmd_make_irs(args) -> int:
             raise SystemExit("error: with --mic give exactly one pickup file")
     else:
         pickup, mic = pair_files(args.files)
-    opts = PedalIrOptions(name=args.name or "", taps=args.taps, rate=args.rate, stage=not args.no_stage,
+    opts = PedalIrOptions(name=args.name or "", taps=args.taps, rate=args.rate, bits=args.bits, stage=not args.no_stage,
                           low_cut_hz=args.low_cut, quack_cut_db=args.quack_cut, quack_hz=args.quack_hz,
                           air_db=args.air, air_hz=args.air_hz, check_holdout=not args.no_check,
                           keep_level=not args.scale_to_fit,
@@ -358,6 +358,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", help="name for the IRs (default: the take name, e.g. '07')")
     p.add_argument("--taps", type=int, default=PEDAL_TAPS, help=f"IR length in samples (default {PEDAL_TAPS} = 200 ms)")
     p.add_argument("--rate", type=int, default=PEDAL_RATE, help=f"IR sample rate (default {PEDAL_RATE})")
+    p.add_argument("--bits", type=int, choices=(16, 24, 32), default=24,
+                   help="IR bit depth: 16, 24 or 32 (32-bit float); default 24")
     p.add_argument("--no-stage", action="store_true", help="skip the stage IR")
     p.add_argument("--lowest-note", default="E2", metavar="NOTE",
                    help="the instrument's lowest note, as a name (E1, C2, G3) or in Hz; sets the low-frequency "

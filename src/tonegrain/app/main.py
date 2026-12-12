@@ -37,6 +37,7 @@ class _Bridge:
         self._api = api
 
     def state(self): return self._api.state()
+    def set_theme(self, theme): return self._api.set_theme(theme)
     def set_files(self, paths): return self._api.set_files(paths)
     def swap(self): return self._api.swap()
     def clear(self): return self._api.clear()

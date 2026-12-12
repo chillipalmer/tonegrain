@@ -47,3 +47,24 @@ def test_export_matches_the_pedal(take, tmp_path, key, taps):
     assert (info.samplerate, info.frames, info.subtype) == (pedal(key).rate, taps, "PCM_24")
     assert np.isfinite(r.cross_check["studio"]) and r.cross_check["studio"] < r.cross_check["raw_pickup"]
     assert r.length["pedal"] == pedal(key).label
+
+
+def test_other_takes_a_chosen_rate_and_bit_depth():
+    o = AppApi.options_from({"pedal": "other", "ir_rate": "44100", "ir_bits": "16", "ir_taps": "8820"})
+    assert (o.rate, o.bits, o.taps) == (44100, 16, 8820)
+    o = AppApi.options_from({"pedal": "other", "ir_rate": "12345", "ir_bits": "8"})  # not offered: the defaults
+    assert (o.rate, o.bits, o.taps) == (48000, 24, 9600)
+    o = AppApi.options_from({"pedal": "iridium", "ir_rate": "44100", "ir_bits": "16"})  # a listed pedal decides
+    assert (o.rate, o.bits) == (96000, 24)
+    other = next(p for p in AppApi.__new__(AppApi).pedal_choices() if p["key"] == "other")
+    assert [ln["taps"] for ln in other["lengths_by_rate"]["88200"]][3] == 17640  # 200 ms at 88.2 kHz
+
+
+@pytest.mark.parametrize("rate,bits,subtype", [(44100, 16, "PCM_16"), (88200, 32, "FLOAT")])
+def test_other_export_uses_the_chosen_format(take, tmp_path, rate, bits, subtype):
+    o = PedalIrOptions(**AppApi.length_from({"pedal": "other", "ir_rate": rate, "ir_bits": bits}),
+                       check_holdout=False, stage=False)
+    r = make_pedal_irs(take / "p - DI.wav", take / "p - Mic.wav", tmp_path, o, log=lambda _m: None)
+    info = sf.info(str(next(f for f in r.files if f.name.endswith("studio.wav"))))
+    assert (info.samplerate, info.frames, info.subtype) == (rate, rate // 5, subtype)
+    assert r.length["bits"] == bits

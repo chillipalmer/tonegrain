@@ -65,6 +65,14 @@ def test_single_files_and_bad_input(tmp_path):
     assert st["files"]["pickup"]["error"]  # missing file is reported, not raised
 
 
+def test_theme_is_remembered(tmp_path):
+    api = AppApi(settings_file=tmp_path / "s.json")
+    assert api.state()["theme"] == "system"
+    assert api.set_theme("dark")["theme"] == "dark"
+    assert AppApi(settings_file=tmp_path / "s.json").state()["theme"] == "dark"
+    assert api.set_theme("purple")["theme"] == "system"
+
+
 def test_keep_level_option_maps_through():
     assert AppApi.options_from({}).keep_level is True
     assert AppApi.options_from({"keep_level": False}).keep_level is False

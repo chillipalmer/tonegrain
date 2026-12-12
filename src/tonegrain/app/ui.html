@@ -420,6 +420,26 @@ body { padding:12px 22px; font-size:13px; }
 .lhole .hole-label input.hole-name:focus{border-bottom:1px solid #d9782a;}
 .lhole .hole-label .hl-no{margin-top:3px;font:8px/1.2 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.06em;color:#7b4a20;text-align:right;}
 .lhole .hole-label .hl-no:empty{display:none;}
+/* Follow-ups: a bigger sound hole with the name at the input-menu size, name fields that look typeable, a light/dark switch. */
+.stagewrap{grid-template-rows:226px 70px;height:300px;grid-template-columns:minmax(0,1fr) minmax(220px,1fr) minmax(0,1fr);}
+.lhole{width:196px;max-width:calc(100% - 32px);}
+.lhole .hole-label{width:164px;padding:6px 9px 5px;}
+.lhole .hole-label .hl-brand{font-size:11px;}
+.lhole .hole-label input.hole-name,.stagewrap > .jack:nth-child(4) input.mic-name{font:600 15px/1.25 Georgia,serif;cursor:text;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M11.3 2.2l2.5 2.5-7.6 7.6-3.2.7.7-3.2z M9.8 3.7l2.5 2.5' fill='none' stroke='%239a7650' stroke-width='1.3' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 5px center/14px 14px;border:1px dashed;border-radius:4px;padding:4px 22px 4px 6px;transition:border-color .15s,background-color .15s;}
+.lhole .hole-label input.hole-name{background-color:rgba(255,253,246,.6);border-color:#a98457;color:#2a160a;}
+.lhole .hole-label input.hole-name::placeholder{font:italic 13px Georgia,serif;color:#86684a;}
+.lhole .hole-label input.hole-name:hover{border-style:solid;}
+.lhole .hole-label input.hole-name:focus{background-color:#fffdf6;border:1px solid #d9782a;box-shadow:0 0 0 2px rgba(217,120,42,.3);outline:none;}
+.stagewrap > .jack:nth-child(4) input.mic-name{max-width:240px;margin-top:8px;background-color:var(--field);border-color:var(--field-line);min-height:30px;}
+.stagewrap > .jack:nth-child(4) input.mic-name::placeholder{font:italic 13px Georgia,serif;color:var(--muted);}
+.stagewrap > .jack:nth-child(4) input.mic-name:hover{border-style:solid;}
+.stagewrap > .jack:nth-child(4) input.mic-name:focus{border:1px solid var(--accent);box-shadow:0 0 0 2px rgba(217,120,42,.3);outline:none;}
+.themebtn{flex:none;width:32px;height:32px;margin-left:10px;padding:0;border-radius:50%;display:inline-grid;place-items:center;
+  background:var(--btn);border:1px solid var(--btn-line);color:var(--btn-text);box-shadow:0 1px 3px var(--edge,#0002);}
+.themebtn svg{width:17px;height:17px;grid-area:1/1;}
+.themebtn .sun{display:none;}
+:root.is-dark .themebtn .sun{display:block;}:root.is-dark .themebtn .moon{display:none;}
 /* Footer: the open log sits above the footer so its toggle stays reachable; a status message shrinks instead of the buttons wrapping. */
 .footbar{position:relative;}
 #logWrap[open] pre#log{position:absolute;left:14px;right:14px;bottom:calc(100% + 6px);max-height:50vh;}
@@ -435,8 +455,9 @@ body { padding:12px 22px; font-size:13px; }
     <circle cx="512" cy="512" r="226" fill="none" stroke="#3b2210" stroke-width="7" stroke-dasharray="14 10"/>
     <circle cx="512" cy="512" r="205" fill="#22130a"/>
     <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512" fill="none" stroke="#f5a94a" stroke-width="26" stroke-linecap="round"/></g></svg>
-  <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz</p></div>
+  <div><h1>ToneGrain</h1><p class="sub" id="hdSub" data-plain="1">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz</p></div>
   <div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
+  <button id="themeBtn" class="themebtn" aria-label="Switch to dark mode" title="Switch to dark mode"><svg class="moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1z" fill="currentColor"/></svg><svg class="sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 1.8v2.2M10 16v2.2M1.8 10h2.2M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6"/></g></svg></button>
 </div>
 
 <div class="panel" id="instPanel" title="The lowest note sets the low-frequency limits: choose it, or press Play it and play it. The playing styles choose what the guided take asks for.">
@@ -461,7 +482,7 @@ body { padding:12px 22px; font-size:13px; }
     <div class="stagewrap">
       <svg class="cables" width="740" height="470" aria-hidden="true">
         <path d="M30 196 C-10 286, 120 406, 300 346"/><path d="M710 196 C750 286, 620 406, 440 346"/></svg>
-      <div class="lhole"><div class="hole-label"><div class="hl-brand" aria-hidden="true">ToneGrain</div><input type="text" id="instrument" class="hole-name" placeholder="e.g. 1958 Martin D-28" spellcheck="false" aria-label="Instrument" title="Instrument name"><div class="hl-no" id="labelNo" aria-hidden="true"></div></div></div>
+      <div class="lhole"><div class="hole-label"><div class="hl-brand" aria-hidden="true">ToneGrain</div><input type="text" id="instrument" class="hole-name" placeholder="Type the instrument" spellcheck="false" aria-label="Instrument" title="Instrument name, e.g. 1958 Martin D-28"><div class="hl-no" id="labelNo" aria-hidden="true"></div></div></div>
       <div class="jack" style="left:20px;top:150px">
         <div class="obj"><svg width="150" height="60" viewBox="0 0 150 60" aria-hidden="true"><defs>
           <linearGradient id="chr" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#b9b4aa"/><stop offset="1" stop-color="#6e695f"/></linearGradient>
@@ -476,7 +497,7 @@ body { padding:12px 22px; font-size:13px; }
           <rect x="34" y="12" width="64" height="36" rx="6" fill="url(#chr)"/><rect x="76" y="14" width="20" height="32" rx="3" fill="#302e2b"/><path d="M79 17 V43" stroke="#77716a"/><path d="M83 17 V43" stroke="#77716a"/><path d="M87 17 V43" stroke="#77716a"/><path d="M91 17 V43" stroke="#77716a"/><path d="M95 17 V43" stroke="#77716a"/><rect x="48" y="10" width="18" height="5" rx="2" fill="#77716a"/><rect x="40" y="16" width="52" height="3" fill="rgba(255,255,255,.6)"/>
           <rect x="18" y="20" width="18" height="20" rx="2" fill="#4a4540"/><rect x="6" y="22" width="14" height="3" rx="1" fill="#e9d38a"/>
           <rect x="6" y="29" width="14" height="3" rx="1" fill="#e9d38a"/><rect x="6" y="36" width="14" height="3" rx="1" fill="#e9d38a"/></svg></div>
-        <h4>Microphone <small>XLR</small></h4><p>mic input, phantom if needed</p><select id="chM"></select><input type="text" id="microphone" class="mic-name" placeholder="e.g. SDC cardioid 20 cm" spellcheck="false" aria-label="Microphone" title="Microphone name and position"></div>
+        <h4>Microphone <small>XLR</small></h4><p>mic input, phantom if needed</p><select id="chM"></select><input type="text" id="microphone" class="mic-name" placeholder="Type the mic" spellcheck="false" aria-label="Microphone" title="Microphone name and position, e.g. SDC cardioid 20 cm"></div>
       <div class="jack hp">
         <div class="obj"><svg width="110" height="40" viewBox="0 0 110 40" aria-hidden="true"><path d="M110 20 H80" stroke="#6b4626" stroke-width="6"/>
           <rect x="58" y="11" width="24" height="18" rx="4" fill="#3b2210"/><rect x="34" y="15" width="26" height="10" fill="#c9952e"/>
@@ -576,6 +597,9 @@ body { padding:12px 22px; font-size:13px; }
     <label for="pedal">Pedal</label>
     <div class="row"><select id="pedal"></select><span class="hint" id="pedalNote"></span></div>
 
+    <label for="ir_rate">IR format</label>
+    <div class="row"><select id="ir_rate" aria-label="IR sample rate"></select><select id="ir_bits" aria-label="IR bit depth"></select><span class="hint" id="fmtNote"></span></div>
+
     <label for="ir_taps">IR length</label>
     <div class="row"><select id="ir_taps"></select><span class="hint" id="irLat"></span></div>
     <span></span><span class="hint" id="irWhat"></span>
@@ -630,7 +654,7 @@ body { padding:12px 22px; font-size:13px; }
 
 <script>
 const $ = (id) => document.getElementById(id);
-const OPTION_IDS = ["pedal", "ir_taps", "preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
+const OPTION_IDS = ["pedal", "ir_rate", "ir_bits", "ir_taps", "preset", "lowest_hz", "style_plucked", "style_strummed", "style_bowed", "style_percussive", "instrument", "microphone", "keep_level", "stage", "strength", "stage_notch_on", "stage_notch_db", "stage_notch_hz", "stage_low_cut_on", "stage_low_cut_hz", "low_cut_on", "low_cut_hz", "quack_on", "quack_cut_db", "quack_hz", "air_on", "air_db", "air_hz", "check"];
 let current = null;
 let nameTouched = false;
 
@@ -663,6 +687,9 @@ function render(st) {
     $("pairMsg").textContent = "The two files differ in length. Make sure they are from the same take.";
   }
 }
+
+function bitsLabel(b) { return Number(b) === 32 ? "32-bit float" : `${b}-bit`; }
+function irFormat() { return typeof Inst === "undefined" || !Inst.pedals ? "24-bit · 48 kHz" : `${bitsLabel(Inst.bits())} · ${Inst.rate() / 1000} kHz`; }
 
 function applyOptions(o) {
   for (const id of OPTION_IDS) {
@@ -774,13 +801,13 @@ function showResult(r) {
     const title = variant === "studio" ? "Studio IR" : variant === "stage" ? "Stage IR" : tech ? variant[0].toUpperCase() + variant.slice(1) + " IR" : base;
     const sh = r.stage_shaping || {};
     const extras = [sh.notch_hz ? `${sh.notch_db} dB notch at ${Math.round(sh.notch_hz)} Hz` : "", sh.low_cut_hz ? `low-cut ${sh.low_cut_hz} Hz` : ""].filter(Boolean);
-    const meta = tech ? `${variant} playing only · ${Math.round(len.ms)} ms` : variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${Math.round(len.ms)} ms · ${(len.rate || 48000) / 1000} kHz · 24-bit`;
+    const meta = tech ? `${variant} playing only · ${Math.round(len.ms)} ms` : variant === "stage" ? ["body boost capped", ...extras].join(" · ") : `${Math.round(len.ms)} ms · ${(len.rate || 48000) / 1000} kHz · ${bitsLabel(len.bits || 24)}`;
     return `<div class="card"><b>${esc(title)}</b><span class="m">${esc(meta)}</span><br><button data-i="${i}">Show in Finder ›</button></div>`;
   }).join("")}</div>`;
   let notes = "";
   if (r.headroom && r.headroom.warn) notes += `<p class="strain"><b>Pickup strained.</b> ${esc(r.warnings[0] || "")}</p>`;
   notes += r.makeup_gain_db > 0
-    ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit 24-bit, so studio and stage stay level-matched.</p>`
+    ? `<p class="gain">Make-up gain: add ${r.makeup_gain_db.toFixed(1)} dB on the pedal. Both IRs were scaled down by the same amount to fit ${bitsLabel(len.bits || 24)}, so studio and stage stay level-matched.</p>`
     : "";
   const fitted = Object.keys(r.peak_fit_hz || {});
   if (r.suggested_notch_hz && !(r.stage_shaping || {}).notch_hz)
@@ -1214,7 +1241,13 @@ const Inst = {
     this.api = api;
     this.pedals = await api.pedal_choices();
     $("pedal").innerHTML = this.pedals.map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join("");
-    $("pedal").onchange = () => this.fillLengths(null);
+    const other = this.pedals.find(p => p.key === "other") || {};
+    $("ir_rate").innerHTML = (other.rates || [48000]).map(r => `<option value="${r}">${r / 1000} kHz</option>`).join("");
+    $("ir_bits").innerHTML = (other.bit_depths || [24]).map(b => `<option value="${b}">${bitsLabel(b)}</option>`).join("");
+    $("ir_rate").value = "48000"; $("ir_bits").value = "24";  // until saved settings say otherwise
+    $("pedal").onchange = () => { if ($("pedal").value === "other") { $("ir_rate").value = "48000"; $("ir_bits").value = "24"; } this.fillLengths(null); };
+    $("ir_rate").onchange = () => this.fillLengths(null, this.lengthMs());
+    $("ir_bits").onchange = () => this.showFormat();
     $("ir_taps").onchange = () => this.showLength();
     this.fillLengths(null);
     const c = await api.instrument_choices();
@@ -1230,15 +1263,33 @@ const Inst = {
 
   pedal() { return (this.pedals || []).find(p => p.key === $("pedal").value) || (this.pedals || [])[0]; },
 
-  // the pedal sets the sample rate and which lengths are offered; keep a saved length when the pedal has it
-  fillLengths(keep) {
+  // a listed pedal sets the IR's rate and bit depth; "Other" lets you choose them
+  custom() { const p = this.pedal(); return !!(p && p.lengths_by_rate); },
+  rate() { const p = this.pedal(); return this.custom() ? Number($("ir_rate").value) || 48000 : p ? p.rate : 48000; },
+  bits() { const p = this.pedal(); return this.custom() ? Number($("ir_bits").value) || 24 : p ? p.bits || 24 : 24; },
+  lengths() { const p = this.pedal(); return !p ? [] : this.custom() ? p.lengths_by_rate[String(this.rate())] || p.lengths : p.lengths; },
+  lengthMs() { const l = this.lengths().find(x => String(x.taps) === $("ir_taps").value); return l ? l.ms : null; },
+
+  // the pedal sets the sample rate and which lengths are offered; keep a saved length (or ms) when the pedal has it
+  fillLengths(keep, keepMs) {
     const p = this.pedal();
     if (!p) return;
-    $("ir_taps").innerHTML = p.lengths.map(l => `<option value="${l.taps}">${esc(l.label)}</option>`).join("");
-    const want = keep != null && p.lengths.some(l => String(l.taps) === String(keep)) ? String(keep) : String(p.default);
+    if (!this.custom()) { $("ir_rate").value = String(p.rate); $("ir_bits").value = String(p.bits || 24); }
+    $("ir_rate").disabled = $("ir_bits").disabled = !this.custom();
+    const ls = this.lengths();
+    $("ir_taps").innerHTML = ls.map(l => `<option value="${l.taps}">${esc(l.label)}</option>`).join("");
+    const byMs = keepMs != null && ls.find(l => Math.abs(l.ms - keepMs) < 0.5);
+    const dflt = ls.find(l => Math.abs(l.ms - 1000 * p.default / p.rate) < 0.5) || ls[0];
+    const want = byMs ? String(byMs.taps) : keep != null && ls.some(l => String(l.taps) === String(keep)) ? String(keep) : String(dflt.taps);
     $("ir_taps").value = want;
-    $("pedalNote").textContent = [p.rate !== 48000 ? `${p.rate / 1000} kHz` : "", p.note].filter(Boolean).join(" · ");
+    $("pedalNote").textContent = p.note || "";
+    this.showFormat();
     this.showLength();
+  },
+
+  showFormat() {
+    $("fmtNote").textContent = this.custom() ? "choose what your pedal takes" : "set by the pedal";
+    if (typeof rec !== "undefined" && $("hdSub").dataset.plain === "1") rec.setSub("");
   },
 
   // the chosen IR length: likely latency, and what the length buys
@@ -1375,7 +1426,8 @@ const rec = {
 
   setSub(what) {
     const who = [$("instrument").value.trim(), $("microphone").value.trim()].filter(Boolean);
-    $("hdSub").textContent = what ? [...who, what].join(" · ") : "Pickup + mic in, pedal IRs out · 24-bit · 48 kHz";
+    $("hdSub").dataset.plain = what ? "0" : "1";
+    $("hdSub").textContent = what ? [...who, what].join(" · ") : `Pickup + mic in, pedal IRs out · ${irFormat()}`;
   },
 
   labelDate() {
@@ -1693,12 +1745,45 @@ function wire() {
     const r = await api.make(readOptions());
     if (!r.started) { setStatus(r.error, "bad"); $("make").disabled = false; }
   };
-  Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.fillLengths((st.options || {}).ir_taps); Inst.refresh(false); render(st); });
+  Inst.wire(api).then(() => api.state()).then(st => { Theme.wire(api, st.theme); applyOptions(st.options || {}); Inst.fillLengths((st.options || {}).ir_taps); Inst.refresh(false); render(st); });
   rec.wire(api);
 }
 
 // Everything is laid out to fit the window without scrolling; on a short screen the whole page scales
 // down a little (to no less than 80%) rather than scroll.
+// light/dark: follows the system until the switch is used; the choice is remembered
+const Theme = {
+  mode: "system", rules: null, mq: window.matchMedia("(prefers-color-scheme: dark)"),
+  collect() {
+    this.rules = [];
+    for (const sh of document.styleSheets) {
+      let rs; try { rs = sh.cssRules; } catch (e) { continue; }
+      for (const r of rs) if (r.media && /prefers-color-scheme:\s*dark/.test(r.media.mediaText)) this.rules.push([r, r.media.mediaText]);
+    }
+  },
+  dark() { return this.mode === "system" ? this.mq.matches : this.mode === "dark"; },
+  apply(mode) {
+    if (!this.rules) this.collect();
+    this.mode = ["light", "dark"].includes(mode) ? mode : "system";
+    for (const [r, text] of this.rules) r.media.mediaText = this.mode === "system" ? text : this.mode === "dark" ? "all" : "not all";
+    document.documentElement.style.colorScheme = this.mode === "system" ? "" : this.mode;
+    document.documentElement.classList.toggle("is-dark", this.dark());
+    const tip = this.dark() ? "Switch to light mode" : "Switch to dark mode";
+    $("themeBtn").title = tip; $("themeBtn").setAttribute("aria-label", tip);
+  },
+  toggle(api) {
+    const want = this.dark() ? "light" : "dark";
+    const mode = want === (this.mq.matches ? "dark" : "light") ? "system" : want;  // back to the system's look: follow it again
+    this.apply(mode);
+    if (api && api.set_theme) api.set_theme(mode);
+  },
+  wire(api, mode) {
+    this.apply(mode);
+    $("themeBtn").onclick = () => this.toggle(api);
+    this.mq.addEventListener("change", () => { if (this.mode === "system") this.apply("system"); });
+  },
+};
+
 const Fit = {
   busy: false,
   run() {
