@@ -1,7 +1,8 @@
 """IR pedals people load custom IRs into, and the file each one wants.
 
-Picking a pedal in the app sets the IR's sample rate and offers only the
-lengths that pedal can use. Every pedal here takes 24-bit WAV. Lengths are
+Picking a pedal in the app sets the IR's sample rate and bit depth and offers
+only the lengths that pedal can use. Every pedal listed takes 24-bit WAV;
+"Other" lets you choose the rate and bit depth yourself. Lengths are
 in samples at the pedal's rate, so a pedal limited to 2048 or 1024 samples
 gets exactly that many rather than a rounder, shorter number of
 milliseconds.
@@ -25,15 +26,23 @@ class Pedal:
     default: int  # the length to pick first
     note: str = ""
     latency_ms: tuple[tuple[int, float], ...] = ()  # (length in samples, published latency), where known
+    bits: int = 24  # the bit depth it wants (32 means 32-bit float)
 
     def ms(self, taps: int) -> float:
         return 1000.0 * taps / self.rate
 
     def to_dict(self) -> dict:
         lat = dict(self.latency_ms)
-        return {"key": self.key, "label": self.label, "rate": self.rate, "default": self.default, "note": self.note,
-                "lengths": [{"taps": t, "ms": round(self.ms(t), 3), "label": length_label(t, self.rate),
-                             **({"latency_ms": lat[t]} if t in lat else {})} for t in self.lengths]}
+        def lengths(taps: tuple[int, ...], rate: int) -> list[dict]:
+            return [{"taps": t, "ms": round(1000.0 * t / rate, 3), "label": length_label(t, rate),
+                     **({"latency_ms": lat[t]} if t in lat and rate == self.rate else {})} for t in taps]
+
+        d = {"key": self.key, "label": self.label, "rate": self.rate, "bits": self.bits, "default": self.default,
+             "note": self.note, "lengths": lengths(self.lengths, self.rate)}
+        if self.key == OTHER:  # the rate and bit depth are chosen by hand; the lengths follow the rate
+            d.update(rates=list(OTHER_RATES), bit_depths=list(OTHER_BITS),
+                     lengths_by_rate={str(r): lengths(other_lengths(r), r) for r in OTHER_RATES})
+        return d
 
 
 def length_label(taps: int, rate: int) -> str:
@@ -48,11 +57,24 @@ def _ms(*ms: float, rate: int = 48000) -> tuple[int, ...]:
     return tuple(int(round(m * rate / 1000)) for m in ms)
 
 
+OTHER = "other"
 OTHER_MS = (20, 40, 100, 200, 400, 500)
+OTHER_RATES = (44100, 48000, 88200, 96000)
+OTHER_BITS = (16, 24, 32)  # 32 is 32-bit float
+SUBTYPES = {16: "PCM_16", 24: "PCM_24", 32: "FLOAT"}
+
+
+def bits_label(bits: int) -> str:
+    return "32-bit float" if bits == 32 else f"{bits}-bit"
+
+
+def other_lengths(rate: int) -> tuple[int, ...]:
+    """The "Other" lengths (20 to 500 ms) in samples at ``rate``."""
+    return _ms(*OTHER_MS, rate=rate)
 
 PEDALS = (
-    Pedal("other", "Other / not listed", 48000, _ms(*OTHER_MS), 9600,
-          "Every length at 48 kHz. Check your pedal's longest IR and use that, or the nearest below it."),
+    Pedal(OTHER, "Other / not listed", 48000, _ms(*OTHER_MS), 9600,
+          "Check your pedal's longest IR and use that, or the nearest below it."),
     Pedal("opus", "Opus", 48000, _ms(40, 100, 200), 9600,
           "Set Global, Audio Performance to the same length; its default plays only the first 40 ms.",
           latency_ms=((1920, 2.2), (4800, 3.5), (9600, 4.8))),

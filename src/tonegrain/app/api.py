@@ -107,7 +107,15 @@ class AppApi:
         name = take_label(self.pickup) if self.pickup else ""
         return {"files": files, "suggested_name": name, "output_dir": str(self.output_dir()),
                 "options": self._settings.get("options", {}), "busy": self._busy,
+                "theme": self._settings.get("theme", "system"),
                 "pedal": {"rate": PEDAL_RATE, "taps": PEDAL_TAPS}}
+
+    def set_theme(self, theme: str) -> dict:
+        """Light, dark, or follow the system (``system``); remembered between launches."""
+        theme = theme if theme in ("light", "dark", "system") else "system"
+        self._settings["theme"] = theme
+        self._save_settings()
+        return {"ok": True, "theme": theme}
 
     def set_files(self, paths: list[str]) -> dict:
         """Take one or two dropped files and work out which is the pickup and which the mic."""
@@ -444,15 +452,28 @@ class AppApi:
 
     @staticmethod
     def length_from(raw: dict) -> dict:
-        """The pedal, sample rate and IR length (in samples at that rate) from the options."""
+        """The pedal, sample rate, bit depth and IR length (in samples at that rate) from the options."""
         p = pedals.pedal(raw.get("pedal"))
+        rate, bits, lengths, default = p.rate, p.bits, p.lengths, p.default
+        if p.key == pedals.OTHER:  # the rate and bit depth are chosen by hand
+            def pick(key, choices, fallback):
+                try:
+                    v = int(float(raw.get(key)))
+                except (TypeError, ValueError):
+                    return fallback
+                return v if v in choices else fallback
+
+            rate = pick("ir_rate", pedals.OTHER_RATES, p.rate)
+            bits = pick("ir_bits", pedals.OTHER_BITS, p.bits)
+            lengths = pedals.other_lengths(rate)
+            default = taps_for_ms(p.ms(p.default), rate)
         taps = raw.get("ir_taps")
         taps = int(float(taps)) if taps not in (None, "") else None
         if taps is None and raw.get("ir_ms") not in (None, ""):  # settings saved before the pedal menu
-            taps = taps_for_ms(float(raw["ir_ms"]), p.rate)
-        if taps not in p.lengths:
-            taps = p.default
-        return {"pedal": p.key, "rate": p.rate, "taps": taps}
+            taps = taps_for_ms(float(raw["ir_ms"]), rate)
+        if taps not in lengths:
+            taps = default
+        return {"pedal": p.key, "rate": rate, "bits": bits, "taps": taps}
 
     @staticmethod
     def setup_from(raw: dict) -> "instrument.InstrumentSetup":

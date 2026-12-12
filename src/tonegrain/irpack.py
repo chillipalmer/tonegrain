@@ -29,6 +29,7 @@ from . import __version__
 from .audio import OUTPUT_CEILING_DBFS, STANDARD_RATE, write_wav
 from .fir import frequency_response_db
 from .instrument import InstrumentSetup
+from .pedals import SUBTYPES, bits_label
 from .pedals import pedal as pedal_by_key
 from .metrics import compare, long_term_spectra
 from .pipeline import Take, TrainSettings, load_take, profile_at_rate, train
@@ -219,6 +220,7 @@ class PedalIrOptions:
     microphone: str = ""
     taps: int = PEDAL_TAPS
     rate: int = PEDAL_RATE
+    bits: int = 24  # 16, 24 or 32 (32-bit float)
     stage: bool = True
     low_cut_hz: float | None = None
     quack_cut_db: float | None = None
@@ -315,11 +317,12 @@ def _dilate(mask: np.ndarray, width: int) -> np.ndarray:
     return (c[np.minimum(n, i + width + 1)] - c[np.maximum(0, i - width)]) > 0
 
 
-def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool, fmin: float = 40.0) -> np.ndarray:
-    """``h`` exactly as ``make_pedal_irs`` writes it: peak fit, truncation, scaling and 24-bit rounding.
+def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool, fmin: float = 40.0,
+                subtype: str = "PCM_24") -> np.ndarray:
+    """``h`` exactly as ``make_pedal_irs`` writes it: peak fit, truncation, scaling and rounding to ``subtype``.
 
     The shared studio/stage scale is replaced by this filter's own; the scale
-    does not change a level-matched score, only where the 24-bit rounding falls.
+    does not change a level-matched score, only where the rounding falls.
     """
     import tempfile
 
@@ -332,7 +335,7 @@ def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool, fm
     h = h * min(1.0, ceiling / float(np.max(np.abs(h))) * (1 - 1e-9))
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "ir.wav"
-        write_wav(path, h, sample_rate, "PCM_24", protect_peak=False, dither=False)
+        write_wav(path, h, sample_rate, subtype, protect_peak=False, dither=False)
         return sf.read(str(path), dtype="float64")[0]
 
 
@@ -392,7 +395,8 @@ def _technique_scores(x: np.ndarray, mic: np.ndarray, held: np.ndarray, trn: np.
                    Signal(np.ascontiguousarray(mic[tr_t]), sr, take.mic.source, take.mic.channel, take.mic.sha256))
         prof = train([sub], opts.train_settings(), "check-" + tech, variants=("studio",), log=lambda _m: None)[0]
         h, _, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-        own = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz)
+        own = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz,
+                     SUBTYPES[opts.bits])
         xs, ms = x[h_t], mic[h_t]
         out[tech] = {"seconds": round(float(np.count_nonzero(h_t)) / sr, 1),
                      "raw_pickup": round(float(compare(xs, ms, sr, gate=xs, fmin=fmin)["lsd_db"]), 2),
@@ -437,7 +441,8 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
         f"{np.count_nonzero(held) / sr:.0f} s held out in 2 s slices spread through the take")
     prof = train([tr], opts.train_settings(), "check", variants=("studio",), log=lambda _m: None)[0]
     h, b, _ = profile_at_rate(prof, sr, allow_resample=True, voicing=opts.voicing())
-    ir = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz)
+    ir = _as_written(h, opts.taps_at(sr), sr, opts.keep_level, opts.setup.limits.fmin_hz,
+                     SUBTYPES[opts.bits])
     # filter the whole take, then cut out the held-out slices, so no filter tail crosses a slice edge
     xs, ms = x[held], mic[held]
     fmin = opts.score_fmin
@@ -448,7 +453,7 @@ def _holdout_check(take: Take, opts: PedalIrOptions, log: Callable[[str], None],
     out = {k: round(float(v), 2) for k, v in out.items()}
     out["shorter"] = _length_scores(ir, x, mic, held, sr, opts.taps_at(sr), fmin)
     out["heldout_seconds"] = round(float(np.count_nonzero(held)) / sr, 1)
-    out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported 24-bit IR"
+    out["method"] = "same take, 2 s slices held out, alignment and filter from the rest, exported IR"
     cands = {"pickup": xs, "ir": convolve(x, ir)[:n][held]}
     if b is not None:
         cands["eq"] = convolve(x, b)[:n][held]
@@ -554,7 +559,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
     known = dict(pedal_by_key(opts.pedal).latency_ms)
     if opts.rate == pedal_by_key(opts.pedal).rate and opts.taps in known:
         result.length.update(latency_ms=known[opts.taps], latency_source="published")
-    result.length.update(pedal=pedal_by_key(opts.pedal).label, rate=opts.rate, taps=opts.taps)
+    result.length.update(pedal=pedal_by_key(opts.pedal).label, rate=opts.rate, bits=opts.bits, taps=opts.taps)
 
     log(f"reading {Path(pickup_path).name} (pickup) and {Path(mic_path).name} (mic)")
     take = load_take(str(pickup_path), str(mic_path))
@@ -653,11 +658,11 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
 
     for variant, h in irs.items():
         path = out_dir / f"{name} - {variant}.wav"
-        write_wav(path, h * scale, opts.rate, "PCM_24", protect_peak=False, dither=False)
+        write_wav(path, h * scale, opts.rate, SUBTYPES[opts.bits], protect_peak=False, dither=False)
         result.files.append(path)
         t = result.truncation[variant]
         log(f"wrote {path.name}: {opts.taps} samples ({1000 * opts.taps / opts.rate:.0f} ms), "
-            f"{opts.rate} Hz, 24-bit; error vs full filter {t['rms_db']:.2f} dB RMS")
+            f"{opts.rate} Hz, {bits_label(opts.bits)}; error vs full filter {t['rms_db']:.2f} dB RMS")
 
     result.curves = _curves({v: h * scale for v, h in irs.items()},
                             profile_at_rate(studio, opts.rate, allow_resample=True, voicing=voicing)[1],
@@ -712,7 +717,7 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
              f"{opts.setup.limits.stage_band_hz[1]:g} Hz capped at +3 dB, for feedback resistance"
              if opts.stage else None,
              *[f"  {name} - {t}.wav{' ' * max(1, 9 - len(t))}trained on the {t} playing only" for t in r.technique_irs], "",
-             f"Format: WAV, 24-bit, {opts.rate} Hz, exactly {opts.taps} samples "
+             f"Format: WAV, {bits_label(opts.bits)}, {opts.rate} Hz, exactly {opts.taps} samples "
              f"({1000 * opts.taps / opts.rate:.0f} ms), minimum phase (no added delay).", "",
              "Loading",
              "  - Import with the loader's original offset. Don't let it trim or shift the start of the IR.",
@@ -730,7 +735,7 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
                   "  level is kept. The tone is unchanged; the treble arrives under 0.1 ms later.", ""]
     if r.makeup_gain_db > 0:
         lines += ["Make-up gain",
-                  f"  Both IRs were scaled down by {r.makeup_gain_db:.2f} dB to fit 24-bit without clipping.",
+                  f"  Both IRs were scaled down by {r.makeup_gain_db:.2f} dB to fit {bits_label(opts.bits)} without clipping.",
                   f"  Add {r.makeup_gain_db:.1f} dB of output level on the loader to make the processed",
                   "  sound as loud as the bypassed pickup. Studio and stage share the same scaling,",
                   "  so switching between them stays level-matched.", ""]
@@ -743,7 +748,7 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
                   f"  raw pickup  {c['raw_pickup']:.2f} dB",
                   *([f"  fitted EQ   {c['fitted_eq']:.2f} dB"] if "fitted_eq" in c else []),
                   f"  pedal IR    {c['pedal_ir']:.2f} dB",
-                  "  (a model trained on the rest of the take, scored as the exported 24-bit WAV)", ""]
+                  f"  (a model trained on the rest of the take, scored as the exported {bits_label(opts.bits)} WAV)", ""]
         tech = c.get("techniques") or {}
         if tech:
             lines += ["By playing technique (held-out slices of each technique's guided steps)"]
