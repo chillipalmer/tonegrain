@@ -965,6 +965,11 @@ const Graph = {
       {k: "pickup", name: "Bare pickup", color: "var(--muted)", width: 1.5, dash: "5 4"},
       {k: "eq", name: "Simple EQ", color: "var(--s-eq)", width: 2, dash: "2 3"},
       {k: "ir", name: "Your IR", color: "var(--s-ir)", width: 2, dash: ""}],
+    diff: [
+      {k: "mic", name: "Mic (target)", color: "var(--text)", width: 2.5, dash: ""},
+      {k: "pickup", name: "Bare pickup", color: "var(--muted)", width: 1.5, dash: "5 4"},
+      {k: "eq", name: "Simple EQ", color: "var(--s-eq)", width: 2, dash: "2 3"},
+      {k: "ir", name: "Your IR", color: "var(--s-ir)", width: 2, dash: ""}],
     curves: [
       {k: "studio", name: "Studio IR", color: "var(--s-ir)", width: 2, dash: ""},
       {k: "stage", name: "Stage IR", color: "var(--s-ir)", width: 1.5, dash: "5 4"},
@@ -980,11 +985,19 @@ const Graph = {
     this.draw();
   },
 
+  // each source minus the mic, so the mic is the flat 0 dB line and the rest show their gap at each frequency
+  diffData() {
+    const sp = this.r.spectra, mic = sp.curves.mic, curves = {};
+    for (const k of Object.keys(sp.curves)) curves[k] = sp.curves[k].map((y, i) => y - mic[i]);
+    return {hz: sp.hz, scored: sp.scored, curves};
+  },
+
   hzText(f) { return f >= 1000 ? `${+(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`; },
 
   draw() {
     const r = this.r, box = $("fgraph"), v = this.view;
-    const data = v === "spectra" ? r.spectra : r.curves;
+    const data = v === "spectra" ? r.spectra : v === "diff" ? this.diffData() : r.curves;
+    const vsMic = v !== "curves";  // the views measured against the mic shade the bands the score ignores
     const all = this.SERIES[v].filter(s => data && data.curves[s.k]);
     const series = all.filter(s => !this.hidden.has(v + ":" + s.k));
     const {W, H, L, R, T, B} = this, hz = data.hz;
@@ -992,19 +1005,20 @@ const Graph = {
     let lo = Infinity, hi = -Infinity;
     if (!series.length) { this.hidden.clear(); return this.draw(); }
     for (const s of all) data.curves[s.k].forEach((y, i) => {  // every line, so the scale stays put as lines toggle
-      if (v === "spectra" && data.scored && !data.scored[i]) return;
+      if (vsMic && data.scored && !data.scored[i]) return;
       lo = Math.min(lo, y); hi = Math.max(hi, y); });
     if (v === "spectra") { lo = Math.max(lo, hi - 45); }
+    if (v === "diff") { const m = Math.min(24, Math.max(6, -lo, hi)); lo = -m; hi = m; }
     lo = Math.floor((lo - 2) / 6) * 6; hi = Math.ceil((hi + 2) / 6) * 6;
     const X = f => L + (W - L - R) * Math.log(f / f0) / Math.log(f1 / f0);
     const Y = y => T + (H - T - B) * (hi - Math.max(lo, Math.min(hi, y))) / (hi - lo);
     let g = "";
     // bands the score ignores (far below the mic's strongest): shaded
-    if (v === "spectra" && data.scored) data.scored.forEach((sc, i) => {
+    if (vsMic && data.scored) data.scored.forEach((sc, i) => {
       if (sc) return;
       const a = i ? Math.sqrt(hz[i - 1] * hz[i]) : f0, b = i < hz.length - 1 ? Math.sqrt(hz[i] * hz[i + 1]) : f1;
       g += `<rect x="${X(a)}" y="${T}" width="${Math.max(0, X(b) - X(a))}" height="${H - T - B}" fill="var(--s-off)"/>`; });
-    for (let y = lo; y <= hi; y += 6) g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--s-grid)" stroke-width="${y === 0 && v === "curves" ? 1.5 : 1}"/>`
+    for (let y = lo; y <= hi; y += 6) g += `<line x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--s-grid)" stroke-width="${y === 0 && v !== "spectra" ? 1.5 : 1}"/>`
       + `<text x="${L - 5}" y="${Y(y) + 3.5}" text-anchor="end">${y > 0 ? "+" : ""}${y}</text>`;
     for (const f of [31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]) if (f >= f0 * 0.98 && f <= f1 * 1.02)
       g += `<line x1="${X(f)}" x2="${X(f)}" y1="${T}" y2="${H - B}" stroke="var(--s-grid)"/><text x="${X(f)}" y="${H - B + 14}" text-anchor="middle">${f >= 1000 ? f / 1000 + "k" : f}</text>`;
@@ -1020,9 +1034,11 @@ const Graph = {
     const note = v === "spectra"
       ? (r.spectra.fair ? "Average spectrum of each, on slices of the take held back from training, loudness-matched to the mic. Closer to the mic's line is better. Shaded bands are too quiet to score."
                         : "Average spectrum of each on this take, which the IR was trained on, loudness-matched to the mic. Closer to the mic's line is better. Shaded bands are too quiet to score.")
+      : v === "diff" ? "How far each one is from the mic at each frequency: above 0 dB it is louder than the mic there, below 0 quieter. The mic is the flat line. The dB scores average these gaps over the unshaded bands."
       : "What each filter does to the pickup: boost above 0 dB, cut below.";
     box.innerHTML = `<div class="ghead"><h4>Frequency response</h4><span class="seg">`
       + (r.spectra ? `<button data-v="spectra" class="${v === "spectra" ? "on" : ""}">Against the mic</button>` : "")
+      + (r.spectra ? `<button data-v="diff" class="${v === "diff" ? "on" : ""}">Difference from the mic</button>` : "")
       + (r.curves ? `<button data-v="curves" class="${v === "curves" ? "on" : ""}">What each filter does</button>` : "")
       + `</span></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(note)}">${g}</svg>`
       + `<div class="legend">${legend}<span class="hint">click to show or hide</span></div><div class="hint" style="margin-top:3px">${esc(note)}</div><div class="tip" id="gtip"></div>`;
@@ -1038,7 +1054,7 @@ const Graph = {
       const f = f0 * Math.pow(f1 / f0, (sx - L) / (W - L - R));
       let i = 0; for (let j = 1; j < hz.length; j++) if (Math.abs(Math.log(hz[j] / f)) < Math.abs(Math.log(hz[i] / f))) i = j;
       gx.setAttribute("x1", X(hz[i])); gx.setAttribute("x2", X(hz[i])); gx.setAttribute("visibility", "visible");
-      const rows = series.map(s => `<div><span style="color:${s.color};font-weight:700">—</span> ${esc(s.name)}: ${data.curves[s.k][i] > 0 && v === "curves" ? "+" : ""}${data.curves[s.k][i].toFixed(1)} dB</div>`).join("");
+      const rows = series.map(s => `<div><span style="color:${s.color};font-weight:700">—</span> ${esc(s.name)}: ${data.curves[s.k][i] > 0 && v !== "spectra" ? "+" : ""}${data.curves[s.k][i].toFixed(1)} dB</div>`).join("");
       tip.innerHTML = `<b>${this.hzText(hz[i])}</b>${rows}`;
       tip.style.display = "block";
       const bx = box.getBoundingClientRect(), left = e.clientX - bx.left + 14;
