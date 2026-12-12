@@ -26,6 +26,7 @@ runs in a separate process so the audio thread never waits for it.
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -355,6 +356,22 @@ _POOL = None
 USE_WORKER_PROCESS = True
 
 
+def _exit_with_parent() -> None:
+    """In the worker: end as soon as the app has gone.
+
+    Cmd+Q on macOS ends the app without Python's clean-up, so nothing tells the pool to
+    shut down and the worker would wait for work forever."""
+    import multiprocessing as mp
+
+    parent = mp.parent_process()
+
+    def watch():
+        parent.join()
+        os._exit(0)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def _pool():
     """One spare process for re-learning, so heavy Python work never holds up the audio thread."""
     global _POOL
@@ -364,7 +381,8 @@ def _pool():
         import multiprocessing as mp
         from concurrent.futures import ProcessPoolExecutor
 
-        _POOL = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+        _POOL = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"),
+                                    initializer=_exit_with_parent)
     return _POOL
 
 
