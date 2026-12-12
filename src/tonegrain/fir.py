@@ -83,7 +83,7 @@ def design_fir(resp: DesignResponse, settings: FirSettings) -> FirResult:
     taps = int(settings.taps)
     if taps < 16:
         raise ValueError("taps must be >= 16")
-    nfft = int(2 ** np.ceil(np.log2(max(16 * taps, 65536))))
+    nfft = design_nfft(taps)
     _, mag_db, phase, rel = _dense_grid(resp, nfft)
     sr = resp.sample_rate
 
@@ -176,6 +176,33 @@ def correction_reference_db(freqs: np.ndarray, mag_db: np.ndarray) -> float:
     return float(10 * np.log10(np.sum(w * 10 ** (mag_db[sel] / 10)) / np.sum(w)))
 
 
+def design_nfft(taps: int) -> int:
+    """The FFT size ``design_fir`` works on for a filter of ``taps`` taps."""
+    return int(2 ** np.ceil(np.log2(max(16 * int(taps), 65536))))
+
+
+def exact_response_on_design_grid(h: np.ndarray, sr_in: int, sr_out: int, taps: int) -> tuple[np.ndarray, np.ndarray]:
+    """``h``'s complex response (at ``sr_in``) on exactly the bins a ``taps``-tap design at ``sr_out`` uses.
+
+    Evaluated directly (chirp-z), not interpolated, so narrow body resonances keep
+    their exact height and width through a rate change. Above ``sr_in``'s Nyquist
+    the response at the band edge is held.
+    """
+    f = np.fft.rfftfreq(design_nfft(taps), 1.0 / sr_out)
+    edge = 0.999 * sr_in / 2
+    m = int(np.count_nonzero(f <= edge))
+    resp = np.empty(len(f), dtype=np.complex128)
+    h = np.asarray(h, dtype=np.float64)
+    n_in, rem = divmod(design_nfft(taps) * int(sr_in), int(sr_out))
+    if rem == 0 and n_in >= len(h):  # whole-number grid (e.g. 48 <-> 96 kHz): a plain FFT is exact
+        resp[:m] = np.fft.rfft(h, n_in)[:m]
+    else:
+        resp[:m] = signal.zoom_fft(h, [0.0, float(f[m - 1])], m=m, fs=sr_in, endpoint=True) if m > 1 else np.sum(h)
+    if m < len(f):
+        resp[m:] = signal.freqz(h, worN=[edge], fs=sr_in)[1][0]
+    return f, resp
+
+
 def reshape_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
                 latency_samples: float = 0.0, adjust_db=None, strength: float = 1.0) -> tuple[np.ndarray, float]:
     """Redesign a filter, optionally at a new rate and with a magnitude adjustment.
@@ -190,10 +217,8 @@ def reshape_fir(h: np.ndarray, sr_in: int, sr_out: int, phase: str = "minimum",
         return h.copy(), float(latency_samples)
     ratio = sr_out / sr_in
     taps = int(round(len(h) * ratio))
-    nbins = 32769
-    f_new = np.linspace(0, sr_out / 2, nbins)
+    f_new, resp = exact_response_on_design_grid(h, sr_in, sr_out, taps)
     f_eval = np.minimum(f_new, 0.999 * sr_in / 2)
-    _, resp = signal.freqz(h, worN=f_eval, fs=sr_in)
     mag_db = 20 * np.log10(np.abs(resp) + 1e-12)
     if strength != 1.0:  # scale the correction's shape in dB about its overall level
         ref = correction_reference_db(f_new, mag_db)

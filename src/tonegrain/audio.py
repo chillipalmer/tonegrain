@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import asdict, dataclass, field
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -113,22 +114,47 @@ def write_wav(
     return gain_db
 
 
-def resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
-    """High-quality band-limited polyphase resampling. Never called implicitly.
+#: Resampler stop-band attenuation. 180 dB is far below 24-bit (about 144 dB) and
+#: still well above float64 round-off, so nothing it lets through is measurable.
+RESAMPLE_STOP_DB = 180.0
+#: Pass band, as a fraction of the lower Nyquist: flat to 21.8 kHz at 48 kHz, 20.1 kHz at 44.1 kHz.
+RESAMPLE_PASS_FRACTION = 0.91
 
-    Uses a long Kaiser-windowed anti-aliasing filter (beta 12, about 120 dB
-    stop-band) rather than SciPy's shorter default.
+
+@lru_cache(maxsize=16)
+def resampler_filter(up: int, down: int, sr_in: int) -> np.ndarray:
+    """The linear-phase anti-aliasing / anti-imaging filter for an ``up``/``down`` conversion.
+
+    A Kaiser-windowed sinc designed at the intermediate rate ``up * sr_in``: flat
+    (ripple about 1e-8 dB) up to ``RESAMPLE_PASS_FRACTION`` of the lower Nyquist and
+    at least ``RESAMPLE_STOP_DB`` down from the lower Nyquist itself, so nothing
+    above the output's Nyquist can fold back (aliasing) and no images of the input survive.
+    Its length follows from the Kaiser design formula (535 taps for 48 <-> 96 kHz).
+    """
+    sr_hi = up * sr_in
+    lo_nyq = min(sr_in, sr_in * up / down) / 2
+    f_pass, f_stop = RESAMPLE_PASS_FRACTION * lo_nyq, lo_nyq
+    dw = 2 * np.pi * (f_stop - f_pass) / sr_hi
+    n = int(np.ceil((RESAMPLE_STOP_DB - 7.95) / (2.285 * dw))) + 1
+    n += (n + 1) % 2  # odd length: a whole-sample delay, which resample_poly removes exactly
+    beta = 0.1102 * (RESAMPLE_STOP_DB - 8.7)
+    # resample_poly applies the gain of `up` itself, so the prototype filter is unit-gain here
+    return signal.firwin(n, (f_pass + f_stop) / 2, window=("kaiser", beta), fs=sr_hi)
+
+
+def resample(x: np.ndarray, sr_in: int, sr_out: int) -> np.ndarray:
+    """Band-limited polyphase resampling in float64. Never called implicitly.
+
+    Linear phase (no phase change in the pass band), zero added delay, and
+    measured flat to within 0.0001 dB up to 21.8 kHz with aliases and images
+    more than 160 dB down (see docs/sample-rates.md).
     """
     if sr_in == sr_out:
         return np.asarray(x, dtype=np.float64)
     frac = Fraction(int(sr_out), int(sr_in))
     up, down = frac.numerator, frac.denominator
-    max_rate = max(up, down)
-    half_len = 64 * max_rate
-    cutoff = 0.95 / max_rate  # normalised to Nyquist of the upsampled rate
-    # resample_poly applies the gain of `up` itself, so the prototype filter is unit-gain here
-    taps = signal.firwin(2 * half_len + 1, cutoff, window=("kaiser", 12.0))
-    return signal.resample_poly(np.asarray(x, dtype=np.float64), up, down, window=taps)
+    return signal.resample_poly(np.asarray(x, dtype=np.float64), up, down,
+                                window=resampler_filter(up, down, int(sr_in)))
 
 
 def match_rates(a: Signal, b: Signal, target: int | None) -> tuple[Signal, Signal]:
