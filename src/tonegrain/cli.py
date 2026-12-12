@@ -289,6 +289,23 @@ def _print_report(r: dict) -> None:
 # ------------------------------------------------------------------ synth
 
 
+def cmd_rate_proof(args) -> int:
+    from .rateproof import run, write_abx
+
+    take = load_take(args.pickup, args.mic, args.pickup_channel, args.mic_channel)
+    r = run(take, args.base_rate, args.train_fraction)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "rate-proof.json").write_text(json.dumps(r["report"], indent=2), encoding="utf-8")
+    rep = r["report"]
+    print(json.dumps(rep, indent=2))
+    if args.abx:
+        key = write_abx(out / "abx", *r["renders"], take.pickup.sample_rate, args.trials, args.seconds, args.seed)
+        (out / "abx-key.json").write_text(json.dumps(key, indent=2), encoding="utf-8")
+        print(f"ABX set written to {out / 'abx'}; the key is in {out / 'abx-key.json'} (don't open it before listening)")
+    return 0
+
+
 def cmd_synth(args) -> int:
     from .synthetic import make_pair
 
@@ -451,6 +468,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--strict", action="store_true", help="exit with status 1 if any take fails")
     _add_voicing_args(p)
     p.set_defaults(func=cmd_evaluate)
+
+    p = sub.add_parser("rate-proof",
+                       help="on a high-rate take (e.g. 96 kHz): compare an IR trained natively at that rate "
+                            "with one trained at 48 kHz and converted, plus an optional ABX listening set")
+    p.add_argument("--pickup", required=True), p.add_argument("--mic", required=True)
+    p.add_argument("--pickup-channel", type=int, default=0), p.add_argument("--mic-channel", type=int, default=0)
+    p.add_argument("--out", required=True, help="output folder for the report (and ABX set)")
+    p.add_argument("--base-rate", type=int, default=48000, help="the usual training rate (48000)")
+    p.add_argument("--train-fraction", type=float, default=0.6, help="share of the take used for training (0.6)")
+    p.add_argument("--abx", action="store_true", help="also write an ABX listening set from the held-out part")
+    p.add_argument("--trials", type=int, default=8), p.add_argument("--seconds", type=float, default=20.0)
+    p.add_argument("--seed", type=int, default=None)
+    p.set_defaults(func=cmd_rate_proof)
 
     p = sub.add_parser("synth", help="write a deterministic SYNTHETIC train/held-out dataset")
     p.add_argument("out_dir")

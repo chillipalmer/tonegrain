@@ -4,7 +4,7 @@ The signal chain, the defaults it uses, and why. Every setting below is saved in
 
 ## 1. Load and check
 
-- Inputs are read as float64. Mismatched sample rates are an error unless you pass `--resample RATE`. The resampler is polyphase with a long Kaiser-windowed (β = 12) anti-aliasing filter.
+- Inputs are read as float64. Mismatched sample rates are an error unless you pass `--resample RATE`. The resampler is linear-phase polyphase in float64: flat to 0.91 of the lower Nyquist (21.8 kHz at 48 kHz) and at least 180 dB down from the Nyquist itself. See [sample-rates.md](sample-rates.md).
 - Each take is checked for clipping (samples at or above 0.999 FS), level against its quietest 5% of 50 ms frames, dropouts (runs of digital silence longer than 1 ms inside the take), and 1/3-octave bands where the pickup's excitation is more than 50 dB below its strongest band.
 
 ## 2. Alignment: bulk delay and polarity
@@ -56,7 +56,7 @@ The target is interpolated onto a dense grid (at least 16× the filter length, a
 
 **Normalisation:** by default the filter is scaled so the processed training pickup has the same RMS as the unprocessed pickup (`--normalisation pickup_rms`). That makes profile switching level-safe. The gain applied is recorded. `none` keeps the raw mic-to-pickup gain ratio, which depends on preamp settings.
 
-**Rate conversion of a profile** (for `--rate` on export, or `--resample-profile`) does not resample the taps, because time-domain resampling of a minimum-phase filter clips the resampler's pre-ringing and loses top-end gain. Instead the filter's exact complex response is evaluated on the new rate's frequency grid and a fresh FIR of the same duration is designed from it in the same phase mode. The response is preserved to within 0.1 dB.
+**Rate conversion of a profile** (for `--rate` on export, or `--resample-profile`) does not resample the taps, because time-domain resampling of a minimum-phase filter clips the resampler's pre-ringing and loses top-end gain. Instead the filter's exact complex response is evaluated on the new rate's frequency grid and a fresh FIR of the same duration is designed from it in the same phase mode. The response is computed exactly on the design grid, so even narrow body resonances are preserved to within about 0.001 dB (see [sample-rates.md](sample-rates.md)).
 
 **Voicing** (`--quack-cut`, `--air`) uses the same redesign path. The filter's response is evaluated on a dense grid. A zero-phase gain curve is added to the magnitude, and a new FIR of the same length and phase mode is designed from it:
 

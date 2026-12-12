@@ -84,8 +84,8 @@ PEDALS = (
     Pedal("boss_ir200", "Boss IR-200", 48000, _ms(200, 500), 9600,
           "Takes 200 or 500 ms IRs. 500 ms only helps big, low instruments such as double bass."),
     Pedal("iridium", "Strymon Iridium", 96000, _ms(200, 500, rate=96000), 19200,
-          "Only accepts 96 kHz files, so these IRs are resampled from the 48 kHz filter with the same "
-          "high-quality resampler as everywhere else. Use Amp Bypass so only the IR shapes the sound."),
+          "Only accepts 96 kHz files, so these IRs are converted from the 48 kHz filter by an exact "
+          "redesign (within 0.001 dB of training at 96 kHz). Use Amp Bypass so only the IR shapes the sound."),
     Pedal("helix", "Line 6 Helix / HX Stomp / Pod Go", 48000, (1024, 2048), 2048,
           "Choose the 2048-sample IR block. The pedal shortens anything longer."),
     Pedal("axefx3", "Fractal Axe-Fx III", 48000, (2048, 8192), 8192,

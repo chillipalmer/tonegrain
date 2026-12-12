@@ -91,7 +91,7 @@ Or run it without building: `pip install -e ".[app]" && tonegrain-app`.
 
 - Import each WAV with the loader's **original** offset, so it doesn't trim or shift the start.
 - Set the loader's IR length to the IR's length (200 ms by default). Shorter settings truncate the filter and lose low end.
-- The app's **Pedal** menu lists common IR pedals. Picking one sets the sample rate (48 kHz, or 96 kHz for a pedal that only accepts that; the IR is then resampled from the 48 kHz filter with the high-quality resampler) and offers only the lengths it can use, including exact 1024- and 2048-sample lengths for multi-effects units. **Other** keeps every length. For any other pedal, the **IR length** option offers 20, 40, 100, 200, 400 and 500 ms. Next to it, it shows the likely latency on a typical hardware loader. That figure is rough, because loaders differ; the IR itself adds under 0.1 ms. It also says what the length buys: on real takes, a cavaquinho scored the same from 20 to 500 ms, while a steel-string guitar lost about 0.25 dB at 100 ms and 0.6 to 1.0 dB at 40 ms. 400 and 500 ms are for big, low instruments; past 341 ms the full filter is trained at 32768 taps so there is something to cut from.
+- The app's **Pedal** menu lists common IR pedals. Picking one sets the sample rate (48 kHz, or 96 kHz for a pedal that only accepts that; the IR is then converted from the 48 kHz filter by an exact redesign, see docs/sample-rates.md) and offers only the lengths it can use, including exact 1024- and 2048-sample lengths for multi-effects units. **Other** keeps every length. For any other pedal, the **IR length** option offers 20, 40, 100, 200, 400 and 500 ms. Next to it, it shows the likely latency on a typical hardware loader. That figure is rough, because loaders differ; the IR itself adds under 0.1 ms. It also says what the length buys: on real takes, a cavaquinho scored the same from 20 to 500 ms, while a steel-string guitar lost about 0.25 dB at 100 ms and 0.6 to 1.0 dB at 40 ms. 400 and 500 ms are for big, low instruments; past 341 ms the full filter is trained at 32768 taps so there is something to cut from.
 - IRs keep the trained level (processed as loud as the bypassed pickup). When a filter's first sample would exceed full scale, a treble all-pass (unity gain at every frequency, under 0.1 ms of extra delay above about 10 kHz) spreads it so it fits. Only if that is not enough are both IRs scaled down together, and the notes give the make-up gain.
 - A 200 ms truncation of the default 16384-tap minimum-phase filter is measured against the full filter on every export; on real steel-string takes it scored within about 0.03 dB.
 
@@ -150,6 +150,7 @@ Raw recordings and derived artefacts never go in git. Keep `data/raw/` read-only
 - [docs/capture-guide.md](docs/capture-guide.md): how to record the first real dataset
 - [docs/algorithm.md](docs/algorithm.md): the signal chain and why each choice was made
 - [docs/evaluation.md](docs/evaluation.md): metrics, success criterion, blind listening
+- [docs/sample-rates.md](docs/sample-rates.md): why 48 kHz capture plus IR conversion loses nothing, and the `rate-proof` test
 - [docs/profile-format.md](docs/profile-format.md): the `.tgp.json` schema
 - [docs/limitations.md](docs/limitations.md): what a fixed filter cannot do, and open decisions
 
