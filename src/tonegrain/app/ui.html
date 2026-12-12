@@ -98,6 +98,8 @@
                        background: radial-gradient(circle at 35% 30%, #fff, #e9e4da 45%, #bdb3a3); }
   .steps div.on { color: var(--text); font-weight: 700; }
   .steps div.on::before { background: radial-gradient(circle at 35% 30%, #fff7e8, #f2a24c 55%, #b8621c); }
+  .steps div.back { cursor: pointer; }
+  .steps div.back:hover, .steps div.back:focus-visible { color: var(--text); text-decoration: underline; outline: none; }
   .steps div.done::before { background: radial-gradient(circle at 35% 30%, #e6c79a, #9a6a36 60%, #5a3517); }
   select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; padding: 3px 6px; }
   .center { justify-content: center; text-align: center; }
@@ -268,14 +270,15 @@
 <div class="panel" id="instPanel">
   <div class="row">
     <span>Instrument type</span><select id="preset"><option value="">Other (set below)</option></select>
-    <span>Lowest note</span><select id="lowest_hz"></select>
+    <span>Lowest note</span><select id="lowest_hz"></select><button id="hearNote" title="Listen on the pickup for a few seconds while you play your lowest note">Play it</button>
     <span class="styles">Played:
       <label><input type="checkbox" id="style_plucked" checked> plucked</label>
       <label><input type="checkbox" id="style_strummed" checked> strummed</label>
       <label><input type="checkbox" id="style_bowed"> bowed</label>
       <label><input type="checkbox" id="style_percussive"> percussive</label></span>
   </div>
-  <p class="hint" id="instHint">The lowest note sets the low-frequency limits; the playing styles choose what the guided take asks for.</p>
+  <p class="hint hidden" id="noteMsg" role="status"></p>
+  <p class="hint" id="instHint">The lowest note sets the low-frequency limits: choose it, or press Play it once your inputs are set and play it. The playing styles choose what the guided take asks for.</p>
   <ul class="tips" id="instTips"></ul>
 </div>
 
@@ -962,6 +965,8 @@ const Graph = {
   },
 };
 
+const NOTE_LISTEN_S = 5;  // seconds of listening for the lowest note
+
 // the instrument: a preset just fills in the lowest note and the playing styles; the limits follow from those
 const Inst = {
   api: null, presets: [], STYLES: ["plucked", "strummed", "bowed", "percussive"],
@@ -980,6 +985,7 @@ const Inst = {
     $("lowest_hz").value = String(c.presets[0].lowest_hz);
     $("preset").onchange = () => this.choosePreset();
     $("lowest_hz").onchange = () => { this.matchPreset(); this.refresh(true); };
+    $("hearNote").onclick = () => this.hearNote();
     for (const s of this.STYLES) $("style_" + s).onchange = () => { this.matchPreset(); this.refresh(false); };
   },
 
@@ -1015,6 +1021,31 @@ const Inst = {
     $("lowest_hz").value = String(p.lowest_hz);
     for (const s of this.STYLES) $("style_" + s).checked = p.styles.includes(s);
     this.refresh(true);
+  },
+
+  // listen for a few seconds while the player plays their lowest note, then pick it in the menu
+  async hearNote() {
+    const msg = t => { $("noteMsg").textContent = t; $("noteMsg").classList.toggle("hidden", !t); };
+    if (!rec.inputsOpen) { msg("Choose your inputs below first, then press Play it and play your lowest note."); return; }
+    if (rec.recording) return;
+    const st = await this.api.note_listen_start();
+    if (!st.ok) { msg(st.error); return; }
+    $("hearNote").disabled = true;
+    for (let s = NOTE_LISTEN_S; s > 0; s--) {
+      msg(`Listening… play your lowest note two or three times and let it ring (${s})`);
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    const r = await this.api.note_listen_result();
+    $("hearNote").disabled = false;
+    if (!r.ok) { msg(r.error + " Press Play it to try again, or choose the note in the menu."); return; }
+    const opts = [...$("lowest_hz").options];
+    const best = opts.reduce((a, o) => Math.abs(Math.log(o.value / r.hz)) < Math.abs(Math.log(a.value / r.hz)) ? o : a, opts[0]);
+    if (Math.abs(12 * Math.log2(best.value / r.hz)) > 0.5) { msg(`Heard ${r.note} (${r.exact_hz} Hz), which is outside the menu's range. Choose the nearest note by hand.`); return; }
+    $("lowest_hz").value = best.value;
+    this.matchPreset();
+    this.refresh(true);
+    const off = Math.abs(r.cents) >= 20 ? `, ${Math.abs(r.cents)} cents ${r.cents < 0 ? "flat" : "sharp"}` : "";
+    msg(`Heard ${r.note} (${r.exact_hz} Hz${off}). Not right? Choose it in the menu.`);
   },
 
   // a hand-changed note or style that no longer fits the preset turns it to Other
@@ -1056,6 +1087,10 @@ const rec = {
     $("dev").onchange = () => this.fillChannels();
     $("useInputs").onclick = () => this.useInputs();
     $("changeInputs").onclick = () => this.changeInputs();
+    [1, 2, 3].forEach(i => {
+      $("st" + i).onclick = () => this.goBack(i);
+      $("st" + i).onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.goBack(i); } };
+    });
     document.querySelectorAll("#listenBox .seg button").forEach(b =>
       b.onclick = async () => { const r = await this.api.set_listen(b.dataset.src); if (r.ok) this.showListen(r); });
     $("listenVol").oninput = () => this.api.set_listen_volume(Number($("listenVol").value));
@@ -1173,7 +1208,27 @@ const rec = {
   },
 
   stepTo(n) {
+    this.step = n;
     [1, 2, 3, 4].forEach(i => { $("st" + i).classList.toggle("on", i === n); $("st" + i).classList.toggle("done", i < n); });
+    this.markBack();
+  },
+
+  // an earlier step can be clicked to go back to it, except while recording or making the IRs
+  canGoBack(i) { return i < (this.step || 1) && i <= 3 && !this.recording && !this.making; },
+
+  markBack() {
+    [1, 2, 3].forEach(i => {
+      const el = $("st" + i), ok = this.canGoBack(i);
+      el.classList.toggle("back", ok);
+      el.title = ok ? (i === 1 ? "Back to the inputs and label" : i === 2 ? "Back to the level check" : "Back to record another take") : "";
+      if (ok) { el.setAttribute("role", "button"); el.tabIndex = 0; } else { el.removeAttribute("role"); el.removeAttribute("tabindex"); }
+    });
+  },
+
+  goBack(i) {
+    if (!this.canGoBack(i)) return;
+    Listen.stop();
+    if (i === 1) this.changeInputs(); else this.reset("");
   },
 
   // the level-check meter: half a sound hole whose rosette is the scale; -15..-5 dBFS (the target) is abalone
@@ -1329,12 +1384,14 @@ const rec = {
       $("lvlStatus").textContent = "The take was saved but not used. Fix this and record again.";
       return;
     }
+    this.making = true; this.markBack();
     $("recMsg").innerHTML = '<span class="spinner"></span>Recording saved. Making the IRs…';
     this.setSub("making the IRs");
     setStatus("Making IRs…", "", true);
   },
 
   showDone() {
+    this.making = false;
     $("recLevels").classList.add("hidden");
     $("recStage").classList.add("hidden");
     $("recMsg").textContent = "";
@@ -1344,6 +1401,7 @@ const rec = {
 
   reset(msg) {
     this.recording = false;
+    this.making = false;
     $("recStage").classList.add("hidden");
     $("result").classList.add("hidden");
     $("recLevels").classList.remove("hidden");

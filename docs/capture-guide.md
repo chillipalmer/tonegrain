@@ -45,7 +45,7 @@ Beating the EQ on a take from the *same* position doesn't prove the room is fine
 
 ### Small, high-tuned instruments
 
-Instruments such as the cavaquinho, ukulele and mandolin have little or no string energy below about 150 to 300 Hz, although the body's air resonance can sit lower, around 200 Hz. The pickup, however, still picks up handling noise, knocks and rumble down there. On the first real capture, the pickup channel carried rumble below 160 Hz about 20 dB louder than anything the mic heard.
+The mandolin, ukulele and other small-bodied instruments such as the cavaquinho have little or no string energy below about 150 to 300 Hz, although the body's air resonance can sit lower, around 200 Hz. The pickup, however, still picks up handling noise, knocks and rumble down there. On the first real capture, the pickup channel carried rumble below 160 Hz about 20 dB louder than anything the mic heard.
 
 - Mic at **15 to 20 cm**. A small body radiates less, so the room is relatively louder at a given distance.
 - For the room test, move the mic **8 to 10 cm** sideways rather than 15.
@@ -54,7 +54,7 @@ Instruments such as the cavaquinho, ukulele and mandolin have little or no strin
 
 ### Big, low instruments (double bass, cello, acoustic bass guitar)
 
-These reach far below a guitar: a double bass's open E is 41 Hz, and 33 Hz with a low C extension. Tell the app the lowest note (or pass `--lowest-note` to `make-irs`). The filter's low limit, the scored bands, the progress meter, the stage IR's capped region, the body-notch search and the suggested low-cut all follow it. A guitar keeps the numbers it always had.
+These reach far below a guitar: a double bass's open E is 41 Hz, and 33 Hz with a low C extension. Tell the app the lowest note, by choosing it or pressing Play it and playing it (or pass `--lowest-note` to `make-irs`). The filter's low limit, the scored bands, the progress meter, the stage IR's capped region, the body-notch search and the suggested low-cut all follow it. A guitar keeps the numbers it always had.
 
 - **Input impedance matters much more.** A passive piezo (no battery, no preamp) into an ordinary 1 MΩ instrument input loses its bottom octave. The IR can only boost it back along with hiss. Use a preamp between the pickup and the interface, or an input of about 10 MΩ. Pickups with their own preamp, and magnetic pickups, are fine.
 - **The room's boom is the main risk.** Ordinary rooms have strong resonances between about 40 and 120 Hz, and the mic hears them as part of the instrument. Use an omni mic if you have one, because a cardioid close up adds its own bass boost (proximity effect). Put it 30 to 50 cm away, aimed at the body between the bridge and the f-hole. Keep the player out of the corners and well away from walls.

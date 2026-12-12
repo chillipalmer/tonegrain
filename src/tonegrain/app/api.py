@@ -15,7 +15,7 @@ from typing import Callable
 import numpy as np
 import soundfile as sf
 
-from .. import capture, instrument, pedals
+from .. import capture, instrument, pedals, pitch
 from ..irpack import (IR_LENGTHS_MS, PEDAL_RATE, PEDAL_TAPS, PedalIrOptions, length_guide, make_pedal_irs, pair_files,
                       role_of, take_label, taps_for_ms)
 
@@ -287,6 +287,26 @@ class AppApi:
                capture.level_advice(m.peak_db, m.clipped, "Mic")]
         return {"ok": all(a["ok"] for a in adv), "pickup": {**p.to_dict(), **adv[0]},
                 "mic": {**m.to_dict(), **adv[1]}}
+
+    def note_listen_start(self) -> dict:
+        """Start listening for the player's lowest note (a few seconds, nothing saved)."""
+        if self._recorder is None:
+            return {"ok": False, "error": "Choose the inputs first, then play your lowest note."}
+        if self._recorder.taking:
+            return {"ok": False, "error": "Not while recording."}
+        self._recorder.sniff_start()
+        return {"ok": True}
+
+    def note_listen_result(self) -> dict:
+        """Stop listening and name the lowest note heard (on the pickup, or the mic if the pickup was silent)."""
+        if self._recorder is None:
+            return {"ok": False, "error": "Choose the inputs first."}
+        pickup, mic = self._recorder.sniff_stop()
+        rate = self._recorder.session.rate
+        r = pitch.lowest_note(pickup, rate)
+        if not r["ok"] and len(mic) and float(np.max(np.abs(pickup), initial=0.0)) < 10 ** (-60 / 20):
+            r = pitch.lowest_note(mic, rate)
+        return r
 
     def script(self, minutes: float = 1.0, styles: list[str] | None = None) -> list[dict]:
         return [{"seconds": s.seconds, "title": s.title, "detail": s.detail, "silent": s.silent}
