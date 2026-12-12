@@ -121,8 +121,7 @@ def playing_script(minutes: float = 1.0, styles: tuple[str, ...] | list[str] = (
         Step(6, "Stay quiet", "Hands still, the instrument muted lightly. Measuring the noise floor.", silent=True,
              kind="noise"),
         *play,
-        Step(8, "Let it ring", "Let the last note or chord ring out completely. Don't touch the instrument.", kind="ring"),
-        Step(3, "Stay still", "Nearly done. Keep still until recording stops.", silent=True, kind="still"),
+        Step(8, "Let it ring", "Let the last note or chord ring out completely. Don't touch the instrument: recording stops by itself.", kind="ring"),
     ]
 
 
