@@ -957,7 +957,7 @@ VU.angle = db => (-0.42 * Math.PI) + 0.84 * Math.PI * ((Math.max(VU.lo, Math.min
 
 // the results graph: average spectra against the mic, or what each filter does (log frequency, dB)
 const Graph = {
-  r: null, view: "spectra", hidden: new Set(),  // hidden: "view:key" of lines switched off (kept across results)
+  r: null, view: "diff", hidden: new Set(),  // hidden: "view:key" of lines switched off (kept across results)
   W: 720, H: 270, L: 40, R: 12, T: 20, B: 26,
   SERIES: {
     spectra: [
@@ -982,6 +982,7 @@ const Graph = {
     if (!box) return;
     if (!r.spectra && !r.curves) { box.innerHTML = ""; return; }
     if (!r.spectra) this.view = "curves";
+    else if (this.view === "curves" && !r.curves) this.view = "diff";
     this.draw();
   },
 
@@ -1037,9 +1038,9 @@ const Graph = {
       : v === "diff" ? "How far each one is from the mic at each frequency: above 0 dB it is louder than the mic there, below 0 quieter. The mic is the flat line. The dB scores average these gaps over the unshaded bands."
       : "What each filter does to the pickup: boost above 0 dB, cut below.";
     box.innerHTML = `<div class="ghead"><h4>Frequency response</h4><span class="seg">`
-      + (r.spectra ? `<button data-v="spectra" class="${v === "spectra" ? "on" : ""}">Against the mic</button>` : "")
       + (r.spectra ? `<button data-v="diff" class="${v === "diff" ? "on" : ""}">Difference from the mic</button>` : "")
       + (r.curves ? `<button data-v="curves" class="${v === "curves" ? "on" : ""}">What each filter does</button>` : "")
+      + (r.spectra ? `<button data-v="spectra" class="${v === "spectra" ? "on" : ""}" title="Long-term average spectrum: how much energy each one has at each frequency">Average spectrum</button>` : "")
       + `</span></div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(note)}">${g}</svg>`
       + `<div class="legend">${legend}<span class="hint">click to show or hide</span></div><div class="hint" style="margin-top:3px">${esc(note)}</div><div class="tip" id="gtip"></div>`;
     box.querySelectorAll(".seg button").forEach(b => b.onclick = () => { this.view = b.dataset.v; this.draw(); });
