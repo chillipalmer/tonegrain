@@ -69,6 +69,8 @@ class _Bridge:
     def instrument_choices(self): return self._api.instrument_choices()
     def instrument_info(self, options): return self._api.instrument_info(options)
     def pedal_choices(self): return self._api.pedal_choices()
+    def note_listen_start(self): return self._api.note_listen_start()
+    def note_listen_result(self): return self._api.note_listen_result()
 
 
 def main() -> int:

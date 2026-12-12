@@ -192,6 +192,9 @@ def list_inputs(backend=None) -> list[dict]:
 # ---------------------------------------------------------------- the recorder
 
 
+SNIFF_MAX_S = 15  # longest short listen kept
+
+
 @dataclass
 class _Meter:
     peak: float = 0.0
@@ -255,6 +258,8 @@ class Recorder:
         self._chunks: list[np.ndarray] | None = None
         self._block_levels: list[tuple[int, float]] = []  # (frames, pickup RMS) per block, during a take
         self._taken = 0  # chunks already handed out by new_audio()
+        self._sniff: list[np.ndarray] | None = None  # pickup only, while listening for the lowest note
+        self._sniff_n = 0
         self._overflows = 0
         self._stream = None
         # Optional headphone monitor (tonegrain.monitor.Monitor). When present, recording and
@@ -291,6 +296,9 @@ class Recorder:
         with self._lock:
             self._meters[0].add(pair[:, 0])
             self._meters[1].add(pair[:, 1])
+            if self._sniff is not None and self._sniff_n < SNIFF_MAX_S * self.session.rate:
+                self._sniff.append(np.array(pair, dtype=np.float32, copy=True))
+                self._sniff_n += len(pair)
             if self._chunks is not None:
                 self._chunks.append(np.array(pair, dtype=np.float32, copy=True))
                 x = pair[:, 0].astype(np.float64)
@@ -420,6 +428,20 @@ class Recorder:
     def held(self) -> tuple[ChannelLevel, ChannelLevel]:
         with self._lock:
             return tuple(ChannelLevel(_db(m.hold), m.clipped) for m in self._meters)  # type: ignore[return-value]
+
+    # a short listen, e.g. for the lowest note (not saved)
+
+    def sniff_start(self) -> None:
+        with self._lock:
+            self._sniff, self._sniff_n = [], 0
+
+    def sniff_stop(self) -> tuple[np.ndarray, np.ndarray]:
+        """The (pickup, mic) heard since ``sniff_start()``, at most ``SNIFF_MAX_S`` seconds."""
+        self._drain()
+        with self._lock:
+            chunks, self._sniff, self._sniff_n = self._sniff or [], None, 0
+        data = np.concatenate(chunks) if chunks else np.zeros((0, 2), dtype=np.float32)
+        return data[:, 0].copy(), data[:, 1].copy()
 
     # recording
 

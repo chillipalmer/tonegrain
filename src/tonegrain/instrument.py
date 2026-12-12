@@ -71,7 +71,9 @@ class Preset:
 # Starting points only: each one just fills in the lowest note and the styles.
 PRESETS = (
     Preset("guitar", "Guitar", "E2", ("plucked", "strummed")),
-    Preset("small", "Cavaquinho, ukulele, mandolin", "G3", ("plucked", "strummed")),
+    Preset("mandolin", "Mandolin", "G3", ("plucked", "strummed")),
+    Preset("ukulele", "Ukulele", "C4", ("plucked", "strummed")),
+    Preset("small", "Other small-bodied (cavaquinho, charango…)", "G3", ("plucked", "strummed")),
     Preset("double_bass", "Double bass", "E1", ("plucked", "bowed")),
     Preset("double_bass_c", "Double bass, low C extension", "C1", ("plucked", "bowed")),
     Preset("bass_guitar", "Acoustic bass guitar", "E1", ("plucked",)),

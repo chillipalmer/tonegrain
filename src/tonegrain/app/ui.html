@@ -6,7 +6,7 @@
 <style>
   :root {
     color-scheme: light dark;
-    --text: #3b2410; --muted: rgba(59,36,16,.66); --panel: rgba(255,250,240,.80); --panel-line: #dcc296;
+    --text: #3b2410; --muted: rgba(59,36,16,.66); --panel: rgba(255,250,240,.80); --solid: #fbf3e3; --panel-line: #dcc296;
     --field: #fffdf8; --field-line: #d8bf93; --btn: #fffaf0; --btn-line: #d0b383; --btn-text: #5a3517;
     --card: #fffaf0; --card-line: #e3cda5; --accent: #d9782a; --accent-hi: #f4a650; --go-text: #fff;
     --good: #2f6b2a; --warn: #a2550f; --bad: #b3261e;
@@ -17,7 +17,7 @@
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --text: #f1e2cb; --muted: rgba(241,226,203,.62); --panel: rgba(255,235,205,.05); --panel-line: rgba(240,200,140,.16);
+      --text: #f1e2cb; --muted: rgba(241,226,203,.62); --panel: rgba(255,235,205,.05); --solid: #2c1b11; --panel-line: rgba(240,200,140,.16);
       --field: #160d08; --field-line: #5d3c22; --btn: transparent; --btn-line: #6b4626; --btn-text: #f1e2cb;
       --card: rgba(255,235,205,.06); --card-line: rgba(240,200,140,.18); --accent: #e7903a; --accent-hi: #ffd08a; --go-text: #2a160a;
       --good: #9be08f; --warn: #f5b05c; --bad: #ff8a80;
@@ -28,14 +28,15 @@
   }
   * { box-sizing: border-box; }
   html { background: var(--bg); min-height: 100%; }
-  body { margin: 0; padding: 20px 26px 28px; color: var(--text);
+  body { margin: 0; padding: 12px 22px 12px; color: var(--text);
          font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
          -webkit-user-select: none; user-select: none; }
-  .hd { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
-  .hd svg { width: 54px; height: 54px; flex: none; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
-  h1 { font-size: 19px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
+  .hd { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .hd .tabs { margin: 0 0 0 auto; }
+  .hd svg { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 2px 4px rgba(0,0,0,.25)); }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: -.01em; }
   .sub { margin: 2px 0 0; color: var(--muted); }
-  .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; padding: 12px 16px; margin-bottom: 10px; }
   .dropwrap { display: grid; grid-template-columns: 1fr 200px 1fr; align-items: center; gap: 18px; }
   .holewrap { display: flex; justify-content: center; padding: 22px 0; }
   .hole { width: 176px; height: 176px; border-radius: 50%; display: flex; flex-direction: column; align-items: center;
@@ -60,6 +61,14 @@
   label { cursor: default; }
   #instPanel select { font: inherit; }
   #instPanel .styles label { margin-right: 10px; }
+  .tipsbox { margin-top: 8px; font-size: 12px; }
+  .tipsbox summary { color: var(--muted); cursor: default; }
+  .tipsbox[open] { position: relative; }
+  .tipsbox.center { max-width: 600px; margin: 6px auto 0; text-align: center; }
+  .tipsbox.center .tips { text-align: left; bottom: 22px; top: auto; }
+  .tipsbox[open] .tips { position: absolute; z-index: 20; left: -8px; right: -8px; top: 22px; background: var(--solid); border: 1px solid var(--panel-line);
+                         border-radius: 10px; padding: 4px 12px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  #noteMsg { margin: 8px 0 0; }
   .tips { margin: 10px 0 0; padding: 0; list-style: none; }
   .tips li { margin-top: 6px; font-size: 12px; line-height: 1.45; padding-left: 10px; border-left: 3px solid var(--accent); }
   input[type=checkbox], input[type=range] { accent-color: var(--accent); }
@@ -78,6 +87,18 @@
   #status { margin-left: 6px; color: var(--muted); }
   #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
   details summary { color: var(--muted); cursor: default; }
+  .footbar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; margin: 10px 0 0; }
+  .footbar .sp, .sheethead .sp { flex: 1; }
+  .footbar button.primary { padding: 6px 22px; }
+  #logWrap[open] pre#log { position: fixed; z-index: 30; left: 22px; right: 22px; bottom: 64px; max-height: 50vh; background: var(--solid);
+                           border: 1px solid var(--panel-line); border-radius: 10px; padding: 10px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  .sheet { position: fixed; inset: 0; z-index: 40; background: rgba(20,10,4,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .sheetbox { background: var(--solid); border: 1px solid var(--panel-line); border-radius: 14px; padding: 14px 18px; width: 100%; max-width: 760px;
+              max-height: 100%; overflow: auto; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+  .sheethead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .sheethead h3 { margin: 0; font: 700 17px Georgia, serif; }
+  .sheethead button.primary { padding: 6px 22px; }
+  .sheet .opts { gap: 6px 12px; }
   pre#log { max-height: 180px; overflow: auto; font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap;
             margin: 8px 0 0; color: var(--muted); -webkit-user-select: text; user-select: text; }
   #result h2 { font-size: 14px; margin: 0 0 8px; color: var(--good); }
@@ -98,6 +119,8 @@
                        background: radial-gradient(circle at 35% 30%, #fff, #e9e4da 45%, #bdb3a3); }
   .steps div.on { color: var(--text); font-weight: 700; }
   .steps div.on::before { background: radial-gradient(circle at 35% 30%, #fff7e8, #f2a24c 55%, #b8621c); }
+  .steps div.back { cursor: pointer; }
+  .steps div.back:hover, .steps div.back:focus-visible { color: var(--text); text-decoration: underline; outline: none; }
   .steps div.done::before { background: radial-gradient(circle at 35% 30%, #e6c79a, #9a6a36 60%, #5a3517); }
   select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--field-line); border-radius: 7px; padding: 3px 6px; }
   .center { justify-content: center; text-align: center; }
@@ -106,7 +129,7 @@
   /* inputs: the take is named on the maker's label inside the sound hole; plugs on cables pick the inputs */
   .iface { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
   .iface select { max-width: 460px; }
-  .stagewrap { position: relative; width: 740px; height: 470px; margin: 4px auto 0; }
+  .stagewrap { position: relative; width: 740px; height: 470px; margin: 0 auto; zoom: .84; }
   .cables { position: absolute; left: 0; top: 0; }
   .cables path { stroke: var(--cable); stroke-width: 9; fill: none; stroke-linecap: round; }
   .lhole { position: absolute; left: 220px; top: 40px; width: 300px; height: 300px; border-radius: 50%; overflow: hidden;
@@ -173,8 +196,16 @@
   .listen input[type=range] { width: 110px; accent-color: var(--accent); }
   .listen select { border-radius: 14px; padding: 3px 10px; }
   /* results */
-  .res { display: grid; grid-template-columns: 300px 1fr; gap: 26px; align-items: center; margin-top: 10px; }
-  .donehole { position: relative; width: 290px; height: 290px; }
+  .res { display: grid; grid-template-columns: 200px 1fr; gap: 22px; align-items: center; margin-top: 6px; }
+  .donehole { position: relative; width: 290px; height: 290px; zoom: .68; }
+  .panes { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .panes .sp { flex: 1; }
+  .panes .seg button { font-size: 12px; padding: 4px 12px; }
+  .panes button.primary { padding: 6px 20px; font-size: 13px; }
+  .panes > button:not(.primary) { border-radius: 16px; padding: 5px 14px; }
+  .pane { margin-top: 8px; }
+  .pane .fgraph { margin-top: 0; }
+  .pane .ghead h4 { display: none; }
   .donehole svg { position: absolute; inset: 0; }
   .donehole .in { position: absolute; inset: 40px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3a2213, #160b05 72%);
                   display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #f2d6a8;
@@ -184,17 +215,17 @@
   .donehole .s { font-size: 12.5px; color: #e3c89d; }
   .score h3 { margin: 0 0 2px; font: 700 18px Georgia, serif; }
   .score .sub2 { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
-  .bar { display: grid; grid-template-columns: 96px 1fr 58px; gap: 10px; align-items: center; margin: 8px 0; font-size: 12.5px; }
+  .bar { display: grid; grid-template-columns: 96px 1fr 58px; gap: 10px; align-items: center; margin: 5px 0; font-size: 12.5px; }
   .bar .tr { height: 12px; border-radius: 6px; background: rgba(123,74,32,.15); overflow: hidden; }
   .bar .tr i { display: block; height: 100%; border-radius: 6px; }
   .bar .v { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
   .bar.best { font-weight: 700; } .bar.best .v { color: var(--text); }
-  .cards { display: flex; gap: 12px; margin-top: 14px; }
+  .cards { display: flex; gap: 12px; margin-top: 10px; }
   .card { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 9px 12px; font-size: 12px; }
   .card b { display: block; font: 700 14px Georgia, serif; margin-bottom: 1px; }
   .card .m { color: var(--muted); }
   .card button { border: none; background: transparent; padding: 0; margin-top: 5px; color: var(--accent); font-weight: 650; }
-  .fgraph { max-width: 720px; margin: 14px auto 0; position: relative; }
+  .fgraph { max-width: 640px; margin: 14px auto 0; position: relative; }
   .fgraph .ghead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .fgraph .ghead h4 { margin: 0; font-size: 13px; }
   .fgraph .seg button { font-size: 11.5px; padding: 3px 9px; }
@@ -210,10 +241,10 @@
   .fgraph .tip { position: absolute; pointer-events: none; background: var(--card); border: 1px solid var(--card-line);
                  border-radius: 6px; padding: 5px 8px; font-size: 11.5px; line-height: 1.45; white-space: nowrap; display: none;
                  box-shadow: 0 2px 8px rgba(0,0,0,.15); }
-  .pedal { max-width: 640px; margin: 14px auto 0; padding: 9px 14px; border-left: 3px solid var(--accent); background: var(--card);
+  .pedal { max-width: 640px; margin: 4px auto 0; padding: 9px 14px; border-left: 3px solid var(--accent); background: var(--card);
            font-size: 12px; border-radius: 0 8px 8px 0; }
   .resnotes { max-width: 640px; margin: 10px auto 0; font-size: 12px; }
-  .listen { max-width: 720px; margin: 16px auto 0; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 12px 14px; }
+  .listen { max-width: 720px; margin: 0 auto; background: var(--card); border: 1px solid var(--card-line); border-radius: 12px; padding: 12px 14px; }
   .listen h4 { margin: 0; font: 700 15px Georgia, serif; }
   .listen .lhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .listen .lhead .sp { flex: 1; }
@@ -246,8 +277,10 @@
   .lib .star { border: none; background: transparent; font-size: 17px; padding: 0; color: var(--muted); grid-row: 1 / span 2; }
   .lib .star.on { color: var(--accent); }
   .lib .empty { color: var(--muted); font-style: italic; }
-  .libbar { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 10px; }
-  .libbar textarea { flex: 1; min-width: 260px; min-height: 44px; font: inherit; color: var(--text); background: var(--field);
+  .libbar { display: flex; gap: 10px; align-items: center; margin-bottom: 4px; }
+  .libbar button.primary { padding: 6px 20px; font-size: 13px; }
+  #libList { max-height: calc(100vh - 240px); overflow: auto; }
+  .libbar textarea { flex: 1; min-width: 200px; height: 34px; min-height: 34px; resize: none; font: inherit; color: var(--text); background: var(--field);
                      border: 1px solid var(--field-line); border-radius: 8px; padding: 6px 8px; resize: vertical; }
   .hidden { display: none !important; }
 </style>
@@ -261,22 +294,21 @@
     <circle cx="512" cy="512" r="205" fill="#22130a"/>
     <path d="M360 512 C400 512 410 420 450 420 S500 610 540 610 S590 455 620 465 S650 512 670 512" fill="none" stroke="#f5a94a" stroke-width="26" stroke-linecap="round"/></g></svg>
   <div><h1>ToneGrain</h1><p class="sub" id="hdSub">Pickup + mic in, pedal IRs out · 24-bit · 48 kHz</p></div>
+  <div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
 </div>
 
-<div class="tabs"><button id="tabRec" class="on">Record</button><button id="tabFiles">From files</button><button id="tabLib">Library</button></div>
-
-<div class="panel" id="instPanel">
+<div class="panel" id="instPanel" title="The lowest note sets the low-frequency limits: choose it, or press Play it and play it. The playing styles choose what the guided take asks for.">
   <div class="row">
     <span>Instrument type</span><select id="preset"><option value="">Other (set below)</option></select>
-    <span>Lowest note</span><select id="lowest_hz"></select>
+    <span>Lowest note</span><select id="lowest_hz"></select><button id="hearNote" title="Listen on the pickup for a few seconds while you play your lowest note">Play it</button>
     <span class="styles">Played:
       <label><input type="checkbox" id="style_plucked" checked> plucked</label>
       <label><input type="checkbox" id="style_strummed" checked> strummed</label>
       <label><input type="checkbox" id="style_bowed"> bowed</label>
       <label><input type="checkbox" id="style_percussive"> percussive</label></span>
   </div>
-  <p class="hint" id="instHint">The lowest note sets the low-frequency limits; the playing styles choose what the guided take asks for.</p>
-  <ul class="tips" id="instTips"></ul>
+  <p class="hint hidden" id="noteMsg" role="status"></p>
+  <details class="tipsbox hidden" id="instTipsBox"><summary id="instTipsSum"></summary><ul class="tips" id="instTips"></ul></details>
 </div>
 
 <div class="panel" id="recordMode">
@@ -314,10 +346,11 @@
         <p style="margin-top:6px">Headphones <select id="listenOut"></select></p></div>
     </div>
     <div class="row center"><button class="primary" id="useInputs">Use these inputs</button></div>
-    <p class="hint center">Write on the label to name the take; it's saved in the profile and remembered for next time.</p>
     <p class="hint center" id="roomHint"><b>Keep the room out of it.</b> Put the mic 20–40 cm away (30–50 cm for a big instrument such as a double bass or cello), pointed at the part of the body that sounds most natural to you. Sit at least a metre from walls, windows and bare tables, with a rug or soft furniture nearby. A cardioid mic hears less of the room than an omni.</p>
-    <p class="hint center" id="listenHint"></p>
-    <p class="hint center" id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</p>
+    <details class="tipsbox center" id="setupTips"><summary>Setup tips: the label, headphones and interface settings</summary><ul class="tips">
+      <li>Write on the label to name the take; it's saved in the profile and remembered for next time.</li>
+      <li id="listenHint"></li>
+      <li id="devHint">Plug the instrument into a high-impedance (Hi-Z / instrument) input and the mic into a mic input on the same interface. Turn off any effects, EQ, compression or low-cut on the interface for both inputs.</li></ul></details>
   </div>
 
   <div id="recLevels" class="hidden">
@@ -380,16 +413,15 @@
 </div>
 
 <div class="panel hidden lib" id="libraryMode">
-  <div class="row" style="margin-bottom:10px"><span class="hint" style="flex:1">Every set of IRs in your Save to folder, by instrument. Click one to see its scores and listen again. ★ marks the one on your pedal.</span>
+  <div class="row" id="libIntro" style="margin-bottom:10px"><span class="hint" style="flex:1">Every set of IRs in your Save to folder, by instrument. Click one to see its scores and listen again. ★ marks the one on your pedal.</span>
     <button id="libRefresh">Refresh</button></div>
   <div id="libList"></div>
   <div id="libDetail" class="hidden">
     <div class="libbar">
+      <button id="libBack" title="Back to the list">‹ All IRs</button>
       <textarea id="libNotes" placeholder="Notes: mic position, strings or setup, room, what you thought…"></textarea>
-      <div style="display:flex; flex-direction:column; gap:6px">
-        <button id="libFav">★ Mark as on my pedal</button>
-        <button id="libRemake" class="primary">Remake with IR options below</button>
-      </div>
+      <button id="libFav">★ Mark as on my pedal</button>
+      <button id="libRemake" class="primary">Remake…</button>
     </div>
     <div class="hint" id="libMsg"></div>
   </div>
@@ -397,8 +429,9 @@
 
 <div id="resultHome"><div class="panel hidden" id="result"></div></div>
 
-<details class="panel" id="optsWrap"><summary>IR options</summary>
-  <div class="opts" style="margin-top:10px">
+<div class="sheet hidden" id="optsSheet" role="dialog" aria-label="IR options"><div class="sheetbox">
+  <div class="sheethead"><h3>IR options</h3><span class="hint" id="optsMsg"></span><span class="sp"></span><button id="optsCancel" class="hidden">Cancel</button><button class="primary" id="optsDone">Done</button></div>
+  <div class="opts">
     <label for="name">Name</label>
     <div class="row"><input type="text" id="name" placeholder="automatic"><span class="hint">leave empty to use instrument, microphone, date and time</span></div>
 
@@ -442,18 +475,18 @@
 
     <label><input type="checkbox" id="check" checked> Quality check</label>
     <span class="hint">score the exported IR on a quarter of the take held out in short slices, and on your newest earlier take of the same instrument and mic (adds a few seconds)</span>
-  </div>
-</details>
 
-<div class="panel">
-  <div class="row">
-    <span>Save to</span><span class="path" id="outDir"></span><button id="changeOut">Change…</button>
+    <span>Save to</span>
+    <div class="row"><span class="path" id="outDir"></span><button id="changeOut">Change…</button></div>
   </div>
-  <div class="row" style="margin-top:14px">
-    <button class="primary" id="make" disabled>Make IRs</button>
-    <span id="status"></span>
-  </div>
+</div></div>
+
+<div class="panel footbar">
+  <button id="optsBtn" title="Name, pedal, IR length, stage IR, filters and where the IRs are saved">IR options…</button>
   <details id="logWrap"><summary>Details</summary><pre id="log"></pre></details>
+  <span class="sp"></span>
+  <span id="status"></span>
+  <button class="primary" id="make" disabled>Make IRs</button>
 </div>
 
 
@@ -549,20 +582,21 @@ function showResult(r) {
   const files = r.files.filter(f => f.endsWith(".wav") || f.endsWith(".txt"));
   const irs = files.filter(f => f.endsWith(".wav"));
   const inRecord = rec.inputsOpen && !$("recordMode").classList.contains("hidden");
+  const inLib = !$("libraryMode").classList.contains("hidden");
   const c = r.check;
   const close = c ? Math.round(100 * (c.raw_pickup - c.pedal_ir) / c.raw_pickup) : null;
   let hole = close !== null && close > 0
     ? `<div class="k">Closer to the mic</div><div class="big">${close}%</div><div class="s">than the bare pickup</div>`
     : `<div class="k">Done</div><div class="big">✓</div><div class="s">IRs ready</div>`;
-  let score = "";
+  let score = "", extra = "";
   if (c) {
     const max = Math.max(c.raw_pickup, c.fitted_eq || 0, c.pedal_ir);
     const bar = (name, v, bg, best) => `<div class="bar${best ? " best" : ""}"><span>${name}</span><span class="tr"><i style="width:${(100 * v / max).toFixed(1)}%;background:${bg}"></i></span><span class="v">${v.toFixed(1)} dB</span></div>`;
-    score = `<h3>How close to the mic?</h3><div class="sub2">Average difference from the mic. Shorter is closer.</div>`
+    score = `<h3 title="Scored on slices of this take held back from training, as the exported file.">How close to the mic?</h3><div class="sub2">Average difference from the mic. Shorter is closer.</div>`
       + bar("Bare pickup", c.raw_pickup, "#a7998a")
       + ("fitted_eq" in c ? bar("Simple EQ", c.fitted_eq, "#c9a46c") : "")
       + bar("Your IR", c.pedal_ir, "linear-gradient(90deg,#f4a650,#d9782a)", true);
-    score += `<div class="sub2" style="margin-top:4px">Scored on slices of this take held back from training, as the exported file.</div>`;
+    extra += `<p class="hint">Scores are on slices of this take held back from training, measured on the exported file.</p>`;
   } else {
     score = `<h3>IRs ready</h3>`;
   }
@@ -577,23 +611,23 @@ function showResult(r) {
   const shorter = ((x && x.shorter) || (c && c.shorter) || []).filter(s => s.ms < len.ms);
   if (shorter.length) {
     const full = x && "studio" in x ? x.studio : c ? c.pedal_ir : null;
-    score += `<div class="sub2" style="margin-top:6px">If the pedal's IR length is set shorter (lower latency): `
+    extra += `<p class="hint">If the pedal's IR length is set shorter (lower latency): `
       + (full !== null ? `${Math.round(len.ms)} ms ${full.toFixed(1)} dB, ` : "")
-      + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</div>";
+      + shorter.map(s => `${s.ms} ms ${s.lsd_db.toFixed(1)} dB`).join(", ") + ".</p>";
   }
   const techs = (c && c.techniques) || {};
   if (Object.keys(techs).length) {
     const own = Object.keys(techs).filter(t => techs[t].own_ir <= techs[t].shared_ir - 0.3);
-    score += `<div class="sub2" style="margin-top:6px"><b>Bowed and plucked:</b> `
+    extra += `<p class="hint"><b>Bowed and plucked:</b> `
       + Object.entries(techs).map(([t, v]) => `${t} ${v.shared_ir.toFixed(1)} dB (own IR ${v.own_ir.toFixed(1)})`).join(", ")
       + (own.length ? `. ${own.join(" and ")} came out clearly closer with an IR of its own, so it has one too: switch to it for that playing.`
-                    : ". One IR suits both: neither came out clearly closer with an IR of its own.") + "</div>";
+                    : ". One IR suits both: neither came out clearly closer with an IR of its own.") + "</p>";
   }
   const cov = r.coverage;
   if (cov && cov.needed) {
     const bits = [`${cov.learned} of ${cov.needed} bands learned`];
     bits.push(cov.topups ? `${cov.topups} extra step${cov.topups === 1 ? "" : "s"}` : "no extra steps needed");
-    score += `<div class="sub2" style="margin-top:6px">${bits.join(" · ")}</div>`;
+    extra += `<p class="hint">${bits.join(" · ")}</p>`;
   }
   score += `<div class="cards">${irs.map((f, i) => {
     const base = f.split("/").pop();
@@ -617,13 +651,16 @@ function showResult(r) {
   if (r.recording) notes += `<p class="hint">The raw recording is kept in the <b>recording</b> folder (lossless 32-bit float), so it can be re-trained later.</p>`;
   const rest = r.headroom && r.headroom.warn ? r.warnings.slice(1) : r.warnings;
   if (rest.length) notes += `<details><summary>${rest.length} note${rest.length === 1 ? "" : "s"} about the recording</summary><ul>${rest.map(w => `<li>${esc(w)}</li>`).join("")}</ul></details>`;
+  const strained = r.headroom && r.headroom.warn;
+  const nNotes = (strained ? 1 : 0) + (r.warnings || []).length - (strained ? 1 : 0);
   const html = `<div class="res"><div class="donehole"><svg viewBox="0 0 290 290" id="doneRing"></svg><div class="in">${hole}</div></div>
       <div class="score">${score}</div></div>
-    <div class="fgraph" id="fgraph"></div>
-    <div class="pedal">To use it live: load the IR into ${len.pedal && len.pedal !== "Other / not listed" ? esc(len.pedal) : "your IR pedal"} at ${(len.rate || 48000) / 1000} kHz, import it with the original offset, and set the IR length to ${Math.round(len.ms)} ms (or its longest, if that's less)${len.latency_ms ? `. Expect about ${len.latency_ms} ms of latency${len.latency_source === "published" ? " (the pedal's published figure)" : " on a typical pedal"}; the IR itself adds under 0.1 ms` : ""}. Use the stage IR if the body resonance feeds back.</div>
-    <div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div>
-    <div class="resnotes">${notes}</div>
-    <div class="foot">${inRecord ? `<button id="again">Record another take</button>` : ""}<button class="primary" id="reveal">Open IR folder</button></div>`;
+    <div class="panes"><span class="seg" id="paneSeg"><button data-p="graph" class="on">Frequency response</button><button data-p="listen">Listen and compare</button><button data-p="notes">Using it live${nNotes ? ` · ${nNotes} note${nNotes === 1 ? "" : "s"}` : ""}</button></span>
+      <span class="sp"></span>${inRecord ? `<button id="again">Record another take</button>` : inLib ? "" : `<button id="again">Make another</button>`}<button class="primary" id="reveal">Open IR folder</button></div>
+    <div class="pane" data-p="graph"><div class="fgraph" id="fgraph"></div></div>
+    <div class="pane hidden" data-p="listen"><div class="listen" id="listen"><div class="lhead"><h4>Listen and compare</h4><span class="hint">loading…</span></div></div></div>
+    <div class="pane hidden" data-p="notes"><div class="pedal">To use it live: load the IR into ${len.pedal && len.pedal !== "Other / not listed" ? esc(len.pedal) : "your IR pedal"} at ${(len.rate || 48000) / 1000} kHz, import it with the original offset, and set the IR length to ${Math.round(len.ms)} ms (or its longest, if that's less)${len.latency_ms ? `. Expect about ${len.latency_ms} ms of latency${len.latency_source === "published" ? " (the pedal's published figure)" : " on a typical pedal"}; the IR itself adds under 0.1 ms` : ""}. Use the stage IR if the body resonance feeds back.</div>
+    <div class="resnotes">${notes}${extra}</div></div>`;
   const box = $("result");
   box.innerHTML = html;
   box.classList.toggle("panel", !inRecord);
@@ -634,10 +671,26 @@ function showResult(r) {
   Listen.open(r.out_dir);
   $("reveal").onclick = () => window.pywebview.api.reveal(irs[0] || r.out_dir);
   box.querySelectorAll(".card button").forEach(b => b.onclick = () => window.pywebview.api.reveal(irs[Number(b.dataset.i)]));
+  box.querySelectorAll("#paneSeg button").forEach(b => b.onclick = () => {
+    box.querySelectorAll("#paneSeg button").forEach(x => x.classList.toggle("on", x === b));
+    box.querySelectorAll(".pane").forEach(p => p.classList.toggle("hidden", p.dataset.p !== b.dataset.p));
+    if (b.dataset.p !== "listen") Listen.stop();
+  });
   if (inRecord) {
     $("again").onclick = () => { Listen.stop(); rec.reset(""); };
     rec.showDone();
+  } else if (!inLib) {
+    // from files: the results take the place of the file pair until Make another
+    $("again").onclick = () => { Listen.stop(); box.classList.add("hidden"); filesView(true); };
+    if (!$("filesMode").classList.contains("hidden")) filesView(false);
   }
+}
+
+// the From files page: the file pair and the instrument, or (after Make IRs) the results in their place
+function filesView(show) {
+  $("filesMode").classList.toggle("hidden", !show);
+  $("instPanel").classList.toggle("hidden", !show);
+  $("make").classList.toggle("hidden", !show);
 }
 
 // ---------------------------------------------------------------- listening comparison
@@ -806,7 +859,14 @@ const Lib = {
     this.data = r;
     this.draw();
     const pick = select || this.sel;
-    if (pick && this.find(pick)) this.open(pick); else { this.sel = null; $("libDetail").classList.add("hidden"); $("result").classList.add("hidden"); }
+    if (pick && this.find(pick)) this.open(pick); else this.back();
+  },
+  // the list, or one set of IRs in its place
+  back() {
+    Listen.stop();
+    this.sel = null;
+    $("libDetail").classList.add("hidden"); $("result").classList.add("hidden");
+    $("libList").classList.remove("hidden"); $("libIntro").classList.remove("hidden");
   },
   find(path) {
     for (const g of (this.data || {}).groups || []) for (const t of g.takes) for (const e of [t, ...t.versions]) if (e.path === path) return e;
@@ -840,12 +900,14 @@ const Lib = {
     if (!r.ok) { $("libMsg").textContent = r.error; return; }
     const e = r.entry;
     $("libDetail").classList.remove("hidden");
+    $("libList").classList.add("hidden"); $("libIntro").classList.add("hidden");
+    $("libBack").onclick = () => this.back();
     $("libNotes").value = e.notes || "";
     $("libNotes").onchange = () => window.pywebview.api.library_notes(path, $("libNotes").value).then(() => this.load());
     $("libFav").textContent = this.find(path) && this.find(path).favourite ? "★ On my pedal (click to clear)" : "☆ Mark as on my pedal";
     $("libFav").onclick = async () => { await window.pywebview.api.library_favourite(path, !(this.find(path) || {}).favourite); this.load(); };
     $("libRemake").disabled = !e.can_remake;
-    $("libMsg").textContent = e.can_remake ? "Remaking keeps these IRs and saves a new version next to them, with the options set below."
+    $("libMsg").textContent = e.can_remake ? "Remaking keeps these IRs and saves a new version next to them, with the IR options you choose."
       : "The recording behind these IRs has moved, so they can't be remade.";
     $("libRemake").onclick = () => this.remake(path);
     showResult(r.result);
@@ -854,13 +916,38 @@ const Lib = {
   },
   async remake(path) {
     const o = readOptions();
-    if (!$("optsWrap").open) { $("optsWrap").open = true; $("libMsg").textContent = "Set the options below, then press Remake again."; $("optsWrap").scrollIntoView({behavior: "smooth"}); return; }
+    if (!this.confirmed) { Opts.open("for the remake", "Remake", () => { this.confirmed = true; this.remake(path); }); return; }
+    this.confirmed = false;
     $("libRemake").disabled = true;
     const r = await window.pywebview.api.library_remake(path, o);
     if (!r.started) { $("libMsg").textContent = r.error; $("libRemake").disabled = false; return; }
     this.remaking = true;
     $("libMsg").textContent = `Making ${r.name}…`;
     setStatus("Working…", "");
+  },
+};
+
+// the IR options open over the page; onDone (e.g. a library remake) runs when the sheet is confirmed
+const Opts = {
+  onDone: null,
+  open(msg, doneLabel, onDone) {
+    this.onDone = onDone || null;
+    $("optsMsg").textContent = msg || "";
+    $("optsDone").textContent = doneLabel || "Done";
+    $("optsCancel").classList.toggle("hidden", !onDone);
+    $("optsSheet").classList.remove("hidden");
+  },
+  close(run) {
+    $("optsSheet").classList.add("hidden");
+    const f = this.onDone; this.onDone = null;
+    if (run && f) f();
+  },
+  wire() {
+    $("optsBtn").onclick = () => this.open();
+    $("optsDone").onclick = () => this.close(true);
+    $("optsCancel").onclick = () => this.close(false);
+    $("optsSheet").addEventListener("mousedown", e => { if (e.target === $("optsSheet")) this.close(false); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("optsSheet").classList.contains("hidden")) this.close(false); });
   },
 };
 
@@ -962,6 +1049,8 @@ const Graph = {
   },
 };
 
+const NOTE_LISTEN_S = 5;  // seconds of listening for the lowest note
+
 // the instrument: a preset just fills in the lowest note and the playing styles; the limits follow from those
 const Inst = {
   api: null, presets: [], STYLES: ["plucked", "strummed", "bowed", "percussive"],
@@ -980,6 +1069,7 @@ const Inst = {
     $("lowest_hz").value = String(c.presets[0].lowest_hz);
     $("preset").onchange = () => this.choosePreset();
     $("lowest_hz").onchange = () => { this.matchPreset(); this.refresh(true); };
+    $("hearNote").onclick = () => this.hearNote();
     for (const s of this.STYLES) $("style_" + s).onchange = () => { this.matchPreset(); this.refresh(false); };
   },
 
@@ -1017,6 +1107,37 @@ const Inst = {
     this.refresh(true);
   },
 
+  // listen for a few seconds while the player plays their lowest note, then pick it in the menu
+  async hearNote() {
+    const msg = t => { $("noteMsg").textContent = t; $("noteMsg").classList.toggle("hidden", !t); };
+    if (!rec.inputsOpen) {
+      // on the Inputs step, Play it uses the inputs chosen there (and moves on to the level check)
+      if ($("recordMode").classList.contains("hidden")) { msg("Play it listens through your interface: open the Record tab to use it."); return; }
+      if (!$("dev").value) { msg("No interface found to listen on. Choose the note in the menu."); return; }
+      await rec.useInputs();
+      if (!rec.inputsOpen) { msg("Couldn't open the inputs. Check them below, or choose the note in the menu."); return; }
+    }
+    if (rec.recording) return;
+    const st = await this.api.note_listen_start();
+    if (!st.ok) { msg(st.error); return; }
+    $("hearNote").disabled = true;
+    for (let s = NOTE_LISTEN_S; s > 0; s--) {
+      msg(`Listening… play your lowest note two or three times and let it ring (${s})`);
+      await new Promise(r => setTimeout(r, 1000));
+    }
+    const r = await this.api.note_listen_result();
+    $("hearNote").disabled = false;
+    if (!r.ok) { msg(r.error + " Press Play it to try again, or choose the note in the menu."); return; }
+    const opts = [...$("lowest_hz").options];
+    const best = opts.reduce((a, o) => Math.abs(Math.log(o.value / r.hz)) < Math.abs(Math.log(a.value / r.hz)) ? o : a, opts[0]);
+    if (Math.abs(12 * Math.log2(best.value / r.hz)) > 0.5) { msg(`Heard ${r.note} (${r.exact_hz} Hz), which is outside the menu's range. Choose the nearest note by hand.`); return; }
+    $("lowest_hz").value = best.value;
+    this.matchPreset();
+    this.refresh(true);
+    const off = Math.abs(r.cents) >= 20 ? `, ${Math.abs(r.cents)} cents ${r.cents < 0 ? "flat" : "sharp"}` : "";
+    msg(`Heard ${r.note} (${r.exact_hz} Hz${off}). Not right? Choose it in the menu.`);
+  },
+
   // a hand-changed note or style that no longer fits the preset turns it to Other
   matchPreset() {
     const st = this.styles().join(","), lo = Number($("lowest_hz").value);
@@ -1029,8 +1150,10 @@ const Inst = {
     if (!this.api) return;
     if (!this.styles().length) $("style_plucked").checked = true;
     const r = await this.api.instrument_info(readOptions());
-    if (!r.ok) { $("instTips").innerHTML = `<li>${esc(r.error)}</li>`; return; }
+    if (!r.ok) { $("instTips").innerHTML = `<li>${esc(r.error)}</li>`; $("instTipsSum").textContent = r.error; $("instTipsBox").classList.remove("hidden"); return; }
     $("instTips").innerHTML = r.tips.map(t => `<li><b>${esc(t.title)}</b> ${esc(t.text)}</li>`).join("");
+    $("instTipsSum").innerHTML = `<b>Tips for low instruments:</b> ${r.tips.map(t => esc(t.title.replace(/\.$/, "").toLowerCase())).join(" · ")}`;
+    $("instTipsBox").classList.toggle("hidden", !r.tips.length);
     const [lo, hi] = r.stage_band_hz;
     $("stageHint").textContent = `also make a version with the ${Math.round(lo)}–${Math.round(hi)} Hz boost capped at +3 dB, for feedback resistance`;
     if (newNote) {
@@ -1056,6 +1179,10 @@ const rec = {
     $("dev").onchange = () => this.fillChannels();
     $("useInputs").onclick = () => this.useInputs();
     $("changeInputs").onclick = () => this.changeInputs();
+    [1, 2, 3].forEach(i => {
+      $("st" + i).onclick = () => this.goBack(i);
+      $("st" + i).onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); this.goBack(i); } };
+    });
     document.querySelectorAll("#listenBox .seg button").forEach(b =>
       b.onclick = async () => { const r = await this.api.set_listen(b.dataset.src); if (r.ok) this.showListen(r); });
     $("listenVol").oninput = () => this.api.set_listen_volume(Number($("listenVol").value));
@@ -1074,12 +1201,13 @@ const rec = {
     $("recordMode").classList.toggle("hidden", m !== "rec");
     $("filesMode").classList.toggle("hidden", m !== "files");
     $("libraryMode").classList.toggle("hidden", m !== "library");
-    $("instPanel").classList.toggle("hidden", m === "library");
+    $("instPanel").classList.toggle("hidden", m === "library" || (m === "rec" && (this.step || 1) >= 3));
     Listen.stop();
     if (m === "library") Lib.load();
     $("make").classList.toggle("hidden", m !== "files");
     $("result").classList.add("hidden");
-    $("optsWrap").open = m === "files";
+    if (m === "files") filesView(true);
+    Opts.close(false);
     if (m === "rec" && this.inputsOpen && !this.recording && $("recLevels").classList.contains("hidden")) this.reset("");
   },
 
@@ -1173,7 +1301,29 @@ const rec = {
   },
 
   stepTo(n) {
+    this.step = n;
+    // the instrument is set up before recording; while recording and on the results it gives way to them
+    if (!$("recordMode").classList.contains("hidden")) $("instPanel").classList.toggle("hidden", n >= 3);
     [1, 2, 3, 4].forEach(i => { $("st" + i).classList.toggle("on", i === n); $("st" + i).classList.toggle("done", i < n); });
+    this.markBack();
+  },
+
+  // an earlier step can be clicked to go back to it, except while recording or making the IRs
+  canGoBack(i) { return i < (this.step || 1) && i <= 3 && !this.recording && !this.making; },
+
+  markBack() {
+    [1, 2, 3].forEach(i => {
+      const el = $("st" + i), ok = this.canGoBack(i);
+      el.classList.toggle("back", ok);
+      el.title = ok ? (i === 1 ? "Back to the inputs and label" : i === 2 ? "Back to the level check" : "Back to record another take") : "";
+      if (ok) { el.setAttribute("role", "button"); el.tabIndex = 0; } else { el.removeAttribute("role"); el.removeAttribute("tabindex"); }
+    });
+  },
+
+  goBack(i) {
+    if (!this.canGoBack(i)) return;
+    Listen.stop();
+    if (i === 1) this.changeInputs(); else this.reset("");
   },
 
   // the level-check meter: half a sound hole whose rosette is the scale; -15..-5 dBFS (the target) is abalone
@@ -1329,12 +1479,14 @@ const rec = {
       $("lvlStatus").textContent = "The take was saved but not used. Fix this and record again.";
       return;
     }
+    this.making = true; this.markBack();
     $("recMsg").innerHTML = '<span class="spinner"></span>Recording saved. Making the IRs…';
     this.setSub("making the IRs");
     setStatus("Making IRs…", "", true);
   },
 
   showDone() {
+    this.making = false;
     $("recLevels").classList.add("hidden");
     $("recStage").classList.add("hidden");
     $("recMsg").textContent = "";
@@ -1344,6 +1496,7 @@ const rec = {
 
   reset(msg) {
     this.recording = false;
+    this.making = false;
     $("recStage").classList.add("hidden");
     $("result").classList.add("hidden");
     $("recLevels").classList.remove("hidden");
@@ -1356,6 +1509,7 @@ const rec = {
 
 function wire() {
   const api = window.pywebview.api;
+  Opts.wire();
   const drop = $("drop");
   let depth = 0;
   document.addEventListener("dragenter", e => { e.preventDefault(); depth++; drop.classList.add("over"); });
@@ -1380,6 +1534,25 @@ function wire() {
   Inst.wire(api).then(() => api.state()).then(st => { applyOptions(st.options || {}); Inst.fillLengths((st.options || {}).ir_taps); Inst.refresh(false); render(st); });
   rec.wire(api);
 }
+
+// Everything is laid out to fit the window without scrolling; on a short screen the whole page scales
+// down a little (to no less than 80%) rather than scroll.
+const Fit = {
+  busy: false,
+  run() {
+    if (this.busy) return;
+    this.busy = true;
+    requestAnimationFrame(() => {
+      const b = document.body;
+      b.style.zoom = "";
+      const z = Math.max(0.8, Math.min(1, (window.innerHeight - 4) / b.scrollHeight));
+      if (z < 0.995) b.style.zoom = z.toFixed(3);
+      this.busy = false;
+    });
+  },
+};
+new ResizeObserver(() => Fit.run()).observe(document.body);
+window.addEventListener("resize", () => Fit.run());
 
 syncEnabled();
 if (window.pywebview && window.pywebview.api) wire();
