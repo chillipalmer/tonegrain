@@ -73,6 +73,10 @@ class AppApi:
         self._take_info: dict | None = None
         self._monitor = None   # monitor.Monitor while headphone listening is on
         self._learner = None
+        self._clips: tuple[dict, int] | None = None  # the loaded comparison section (clips, rate)
+        self._player = None    # player.LoopPlayer while the comparison loop plays
+        self._player_key: str | None = None
+        self._inputs_paused = False
 
     # ---------------------------------------------------------------- settings
 
@@ -191,6 +195,7 @@ class AppApi:
         """Start metering. Channels are 1-based, as printed on the interface.
 
         ``listen_out`` > 0 also starts headphone monitoring on that output and the next one."""
+        self._stop_player(resume=False)
         self.close_inputs()
         out = {"ok": True}
         try:
@@ -257,6 +262,7 @@ class AppApi:
         return {"ok": True}
 
     def close_inputs(self) -> None:
+        self._stop_player(resume=False)
         if self._run_script is not None and not self._run_script.done.is_set():
             self._run_script.cancel()
             self._run_script.done.wait(2)
@@ -355,6 +361,7 @@ class AppApi:
             return {"started": False, "error": "Choose the inputs first."}
         if self._busy:
             return {"started": False, "error": "Already working."}
+        self._stop_player()
         try:
             opts = self.options_from(raw_options or {})
         except (TypeError, ValueError) as e:
@@ -549,19 +556,88 @@ class AppApi:
             return {"ok": False, "error": str(e) or "no IRs in that folder"}
 
     def audition_load(self, out_dir: str, pickup: str, mic: str, start: float, end: float) -> dict:
-        """The section as each source: base64 24-bit WAVs, aligned and loudness-matched."""
-        import base64
-
+        """Prepare the section as each source, aligned and loudness-matched, for audition_play."""
         from .. import audition
 
+        self._stop_player()
         try:
             clips = audition.render(out_dir, pickup, mic, float(start), float(end))
         except (OSError, ValueError, StopIteration) as e:
             return {"ok": False, "error": str(e)}
         sr = audition.read_channel(pickup).sample_rate
+        self._clips = (clips, sr)
         return {"ok": True, "rate": sr, "order": [k for k in audition.SOURCES if k in clips],
-                "labels": {k: audition.LABELS[k] for k in clips},
-                "clips": {k: base64.b64encode(audition.wav_bytes(c, sr)).decode("ascii") for k, c in clips.items()}}
+                "labels": {k: audition.LABELS[k] for k in clips}}
+
+    # The loop plays here, not in the page: the page can only reach the computer's default
+    # output, and the app's sound should go to the interface chosen on the first screen.
+
+    def _interface(self) -> int | None:
+        if self._recorder is not None:
+            return self._recorder.session.device
+        saved = self._settings.get("inputs") or {}
+        return saved.get("device")
+
+    def audition_output(self) -> str:
+        """The interface from the first screen: its headphone pair if one was chosen, else
+        outputs 1-2. The computer's output only when no interface with outputs is set."""
+        from .. import player
+
+        dev = self._interface()
+        try:
+            ids = [c["id"] for c in player.output_choices(dev, self._backend)]
+        except Exception:
+            return player.DEFAULT
+        saved = self._settings.get("inputs") or {}
+        listen = f"{dev}:{saved.get('listen_out')}" if saved.get("device") == dev and saved.get("listen_out") else None
+        return listen if listen in ids else ids[0]
+
+    def audition_play(self, source: str) -> dict:
+        from .. import player
+
+        if self._clips is None:
+            return {"ok": False, "error": "Nothing loaded to play."}
+        if self._recorder is not None and self._recorder.taking:
+            return {"ok": False, "error": "Not while recording."}
+        self._stop_player()
+        output_id = self.audition_output()
+        device, _ = player.parse(output_id)
+        clips, sr = self._clips
+        # the interface's input stream is paused while the loop plays on it: two streams on one
+        # device can starve each other, and the headphones shouldn't mix the live pickup in
+        if self._recorder is not None and device is not None and device == self._recorder.session.device:
+            self._recorder.close()
+            self._inputs_paused = True
+        p = player.LoopPlayer(clips, sr, output_id, self._backend)
+        try:
+            p.start(source if source in clips else next(iter(clips)))
+        except Exception as e:
+            self._stop_player()
+            return {"ok": False, "error": f"Couldn't play on that output: {e}"}
+        self._player, self._player_key = p, source
+        return {"ok": True, "output": output_id}
+
+    def audition_select(self, source: str) -> dict:
+        self._player_key = source
+        if self._player is not None:
+            self._player.select(source)
+        return {"ok": True}
+
+    def audition_stop(self) -> dict:
+        self._stop_player()
+        return {"ok": True}
+
+    def _stop_player(self, resume: bool = True) -> None:
+        p, self._player = self._player, None
+        if p is not None:
+            p.stop()
+        if self._inputs_paused:
+            self._inputs_paused = False
+            if resume and self._recorder is not None:
+                try:
+                    self._recorder.monitor()
+                except Exception:
+                    pass
 
     def audition_save(self, out_dir: str, entry: dict) -> dict:
         from .. import audition
