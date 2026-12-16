@@ -570,7 +570,7 @@ class AppApi:
                 "labels": {k: audition.LABELS[k] for k in clips}}
 
     # The loop plays here, not in the page: the page can only reach the computer's default
-    # output, and the player wants to hear it on the interface chosen on the first screen.
+    # output, and the app's sound should go to the interface chosen on the first screen.
 
     def _interface(self) -> int | None:
         if self._recorder is not None:
@@ -578,31 +578,19 @@ class AppApi:
         saved = self._settings.get("inputs") or {}
         return saved.get("device")
 
-    def audition_outputs(self) -> dict:
-        """Where the comparison can play, and which one is chosen."""
+    def audition_output(self) -> str:
+        """The interface from the first screen: its headphone pair if one was chosen, else
+        outputs 1-2. The computer's output only when no interface with outputs is set."""
         from .. import player
 
         dev = self._interface()
         try:
-            choices = player.output_choices(dev, self._backend)
-        except Exception as e:
-            return {"outputs": [{"id": player.DEFAULT, "label": "This computer's sound output"}],
-                    "selected": player.DEFAULT, "error": str(e)}
-        ids = [c["id"] for c in choices]
-        chosen = self._settings.get("audition_output")
-        if chosen not in ids:
-            saved = self._settings.get("inputs") or {}
-            listen = f"{dev}:{saved.get('listen_out')}" if saved.get("device") == dev and saved.get("listen_out") else None
-            chosen = listen if listen in ids else ids[0]
-        return {"outputs": choices, "selected": chosen}
-
-    def audition_set_output(self, output_id: str) -> dict:
-        self._settings["audition_output"] = str(output_id)
-        self._save_settings()
-        if self._player is not None:
-            key = self._player_key
-            return self.audition_play(key)
-        return {"ok": True}
+            ids = [c["id"] for c in player.output_choices(dev, self._backend)]
+        except Exception:
+            return player.DEFAULT
+        saved = self._settings.get("inputs") or {}
+        listen = f"{dev}:{saved.get('listen_out')}" if saved.get("device") == dev and saved.get("listen_out") else None
+        return listen if listen in ids else ids[0]
 
     def audition_play(self, source: str) -> dict:
         from .. import player
@@ -612,7 +600,7 @@ class AppApi:
         if self._recorder is not None and self._recorder.taking:
             return {"ok": False, "error": "Not while recording."}
         self._stop_player()
-        output_id = self.audition_outputs()["selected"]
+        output_id = self.audition_output()
         device, _ = player.parse(output_id)
         clips, sr = self._clips
         # the interface's input stream is paused while the loop plays on it: two streams on one

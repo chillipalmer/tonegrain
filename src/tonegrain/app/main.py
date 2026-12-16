@@ -62,8 +62,6 @@ class _Bridge:
     def audition_load(self, out_dir, pickup, mic, start, end):
         return self._api.audition_load(out_dir, pickup, mic, start, end)
     def audition_save(self, out_dir, entry): return self._api.audition_save(out_dir, entry)
-    def audition_outputs(self): return self._api.audition_outputs()
-    def audition_set_output(self, output_id): return self._api.audition_set_output(output_id)
     def audition_play(self, source): return self._api.audition_play(source)
     def audition_select(self, source): return self._api.audition_select(source)
     def audition_stop(self): return self._api.audition_stop()

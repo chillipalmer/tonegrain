@@ -79,17 +79,19 @@ def test_app_plays_on_the_first_screen_interface_and_pauses_its_inputs(tmp_path)
     api = AppApi(settings_file=tmp_path / "settings.json")
     api._backend = b
     api._settings["inputs"] = {"device": 1, "pickup_channel": 1, "mic_channel": 4, "listen_out": 3}
-    out = api.audition_outputs()
-    assert out["selected"] == "1:3"  # the headphone pair chosen on the first screen
+    assert api.audition_output() == "1:3"  # the headphone pair chosen on the first screen
     assert api.audition_play("mic")["ok"] is False  # nothing loaded yet
     api._clips = (clips(), 48000)
     assert api.open_inputs(1, 1, 4, 0)["ok"]
     assert api.audition_play("mic")["ok"]
     assert api._recorder._stream is None  # inputs paused while the loop plays on the interface
     assert b.outputs[-1].device == 1
-    api.audition_set_output("default")
-    assert b.outputs[-1].device is None and b.outputs[-2].closed
-    assert api._recorder._stream is not None  # the computer's output doesn't need the inputs paused
+    api.audition_select("studio")
     api.audition_stop()
+    assert b.outputs[-1].closed
     assert api._player is None and api._recorder._stream is not None
     api.close_inputs()
+    api._settings["inputs"]["listen_out"] = 0
+    assert api.audition_output() == "1:1"  # no headphone pair: outputs 1-2
+    api._settings["inputs"]["device"] = 0
+    assert api.audition_output() == "0:1"
