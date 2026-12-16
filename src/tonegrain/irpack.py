@@ -190,24 +190,30 @@ def _allpass(h: np.ndarray, fc: float, sample_rate: int, q: float = 0.7) -> np.n
     return signal.lfilter([1 - a, -2 * c, 1 + a], [1 + a, -2 * c, 1 - a], h)
 
 
-def fit_peak(h: np.ndarray, sample_rate: int, ceiling: float) -> tuple[np.ndarray, float | None]:
+def fit_peak(h: np.ndarray, sample_rate: int, ceiling: float,
+             max_stages: int = 3) -> tuple[np.ndarray, float | None, int]:
     """Lower a level-matched IR's peak below ``ceiling`` without changing its magnitude response.
 
     A minimum-phase filter packs its energy into the first sample, which can
-    land just above full scale. A second-order all-pass high in the treble
-    (unity gain at every frequency) spreads that first sample over a few more,
-    adding well under 0.1 ms of delay and only above about 10 kHz. Returns the
-    IR and the all-pass frequency used, or (h, None) when it already fits or
-    no all-pass helps.
+    land above full scale. A second-order all-pass high in the treble (unity
+    gain at every frequency) spreads that first sample over a few more. One
+    stage covers a small overshoot; a filter whose first sample is a few dB
+    over (a broad treble lift) needs two or three in series. Each stage adds
+    well under 0.1 ms of delay, almost all of it the same at every frequency,
+    so the tone is unchanged. Returns the IR, the all-pass frequency and the
+    number of stages used, or (h, None, 0) when it already fits or nothing helps.
     """
     if float(np.max(np.abs(h))) <= ceiling:
-        return h, None
-    for frac in (1 / 3, 1 / 4, 1 / 5):  # 16, 12, 9.6 kHz at 48 kHz
-        fc = frac * sample_rate
-        y = _allpass(h, fc, sample_rate)
-        if float(np.max(np.abs(y))) <= ceiling:
-            return y, fc
-    return h, None
+        return h, None, 0
+    for stages in range(1, max_stages + 1):
+        for frac in (1 / 3, 1 / 4, 1 / 5):  # 16, 12, 9.6 kHz at 48 kHz
+            fc = frac * sample_rate
+            y = h
+            for _ in range(stages):
+                y = _allpass(y, fc, sample_rate)
+            if float(np.max(np.abs(y))) <= ceiling:
+                return y, fc, stages
+    return h, None, 0
 
 
 # ---------------------------------------------------------------- main entry
@@ -276,6 +282,7 @@ class PedalIrResult:
     files: list[Path] = field(default_factory=list)
     makeup_gain_db: float = 0.0
     peak_fit_hz: dict = field(default_factory=dict)  # variant -> all-pass frequency, where one was used
+    peak_fit_stages: dict = field(default_factory=dict)  # variant -> how many all-pass stages in series
     truncation: dict = field(default_factory=dict)
     check: dict | None = None
     cross_check: dict | None = None
@@ -330,7 +337,7 @@ def _as_written(h: np.ndarray, taps: int, sample_rate: int, keep_level: bool, fm
 
     ceiling = 10 ** (OUTPUT_CEILING_DBFS / 20)
     if keep_level:
-        h, _ = fit_peak(h, sample_rate, ceiling)
+        h, _, _ = fit_peak(h, sample_rate, ceiling)
     h, _ = truncate_ir(h, taps, sample_rate, fmin)
     h = h * min(1.0, ceiling / float(np.max(np.abs(h))) * (1 - 1e-9))
     with tempfile.TemporaryDirectory() as d:
@@ -617,15 +624,16 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
             h, _ = apply_stage_shaping(h, opts.rate, p.phase, lat, shaping)
             result.stage_shaping = shaping.to_dict()
             log("stage: " + ", ".join(f"{k} {v:g}" for k, v in result.stage_shaping.items()))
-        fc = None
+        fc, stages = None, 0
         if opts.keep_level:
-            h, fc = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
+            h, fc, stages = fit_peak(h, opts.rate, ceiling)  # keep the trained level when a phase tweak can
         elif float(np.max(np.abs(h))) > ceiling:
             log(f"{p.variant}: peak over full scale; level-keeping is off, so the IRs will be scaled down")
         if fc:
             result.peak_fit_hz[p.variant] = round(fc)
-            log(f"{p.variant}: peak brought under full scale with a {fc / 1000:.1f} kHz all-pass "
-                "(magnitude unchanged, no level loss)")
+            result.peak_fit_stages[p.variant] = stages
+            log(f"{p.variant}: peak brought under full scale with a {fc / 1000:.1f} kHz all-pass"
+                f"{f' ({stages} stages)' if stages > 1 else ''} (magnitude unchanged, no level loss)")
         irs[p.variant], result.truncation[p.variant] = truncate_ir(h, opts.taps, opts.rate, opts.setup.limits.fmin_hz)
         p.save(out_dir / f"{name}{'' if p.variant == 'studio' else '.stage'}{SUFFIX}")
 
@@ -647,7 +655,7 @@ def make_pedal_irs(pickup_path: str | Path, mic_path: str | Path, out_root: str 
                    ("studio",), log=lambda _m: None)[0]
         h, _, _ = profile_at_rate(tp, opts.rate, allow_resample=True, voicing=voicing)
         if opts.keep_level:
-            h, _ = fit_peak(h, opts.rate, ceiling)
+            h, _, _ = fit_peak(h, opts.rate, ceiling)
         irs[tech], result.truncation[tech] = truncate_ir(h, opts.taps, opts.rate, opts.setup.limits.fmin_hz)
         result.technique_irs.append(tech)
 
@@ -731,10 +739,15 @@ def _notes_text(name, pickup_path, mic_path, opts, r: PedalIrResult, voicing: Vo
     if r.peak_fit_hz:
         lines += ["Level",
                   "  The filter's first sample would have gone over full scale. A treble all-pass",
-                  f"  ({', '.join(f'{v} {hz / 1000:.1f} kHz' for v, hz in r.peak_fit_hz.items())}) spread it instead, so the",
-                  "  level is kept. The tone is unchanged; the treble arrives under 0.1 ms later.", ""]
+                  "  (" + ", ".join(f"{v} {hz / 1000:.1f} kHz" + (f" x{r.peak_fit_stages[v]}" if r.peak_fit_stages.get(v, 1) > 1 else "")
+                                  for v, hz in r.peak_fit_hz.items()) + ") spread it instead, so the",
+                  "  level is kept. The tone is unchanged; the sound arrives under "
+                  + ("0.1" if max(r.peak_fit_stages.values() or [1]) == 1 else "0.2") + " ms later.", ""]
     if r.makeup_gain_db > 0:
         lines += ["Make-up gain",
+                  *(["  Keep full level was on, but this filter's first sample was too far over full",
+                     "  scale for the all-pass to bring it under, so the IRs had to be scaled down."]
+                    if opts.keep_level else []),
                   f"  Both IRs were scaled down by {r.makeup_gain_db:.2f} dB to fit {bits_label(opts.bits)} without clipping.",
                   f"  Add {r.makeup_gain_db:.1f} dB of output level on the loader to make the processed",
                   "  sound as loud as the bypassed pickup. Studio and stage share the same scaling,",

@@ -121,12 +121,36 @@ def test_fit_peak_keeps_level_and_magnitude(rng):
     h = np.zeros(8192)  # room for the all-pass tail
     h[:2048] = rng.standard_normal(2048) * np.exp(-np.arange(2048) / 300) * 0.05
     h[0] = 1.05  # level-matched minimum-phase filter whose first tap is over full scale
-    y, fc = fit_peak(h, 48000, 10 ** (-0.3 / 20))
-    assert fc is not None and np.max(np.abs(y)) <= 10 ** (-0.3 / 20)
+    y, fc, stages = fit_peak(h, 48000, 10 ** (-0.3 / 20))
+    assert fc is not None and stages == 1 and np.max(np.abs(y)) <= 10 ** (-0.3 / 20)
     _, a = signal.freqz(h, worN=2048)
     _, b = signal.freqz(y, worN=2048)
     np.testing.assert_allclose(np.abs(b), np.abs(a), rtol=1e-6)
     assert fit_peak(h * 0.5, 48000, 10 ** (-0.3 / 20))[1] is None
+
+
+def test_fit_peak_uses_more_stages_for_a_bigger_overshoot(rng):
+    from scipy import signal
+
+    from tonegrain.irpack import fit_peak
+
+    # minimum-phase filter with a low cut, a 1.4 kHz dip and a broad +5 dB treble lift: its first
+    # tap lands ~3.5 dB over full scale, more than one all-pass stage can spread
+    n = 16384
+    f = np.fft.rfftfreq(n, 1 / 48000)
+    db = (np.where(f < 150, -18.0, 0.0) + 5 / (1 + (3000 / np.maximum(f, 1)) ** 2)
+          - 8 * np.exp(-0.5 * (np.log2(np.maximum(f, 1) / 1400) / 0.5) ** 2))
+    c = np.fft.irfft(np.log(10 ** (db / 20)), n)
+    fold = np.zeros(n)
+    fold[0], fold[1:n // 2], fold[n // 2] = 1, 2, 1
+    h = np.concatenate([np.fft.irfft(np.exp(np.fft.rfft(c * fold)), n)[:n // 2], np.zeros(n // 2)])  # room for the tail
+    ceiling = 10 ** (-0.3 / 20)
+    y, fc, stages = fit_peak(h, 48000, ceiling)
+    assert fc is not None and stages >= 2 and np.max(np.abs(y)) <= ceiling
+    _, a = signal.freqz(h, worN=4096)
+    _, b = signal.freqz(y, worN=4096)
+    np.testing.assert_allclose(np.abs(b), np.abs(a), rtol=1e-6)
+    assert fit_peak(h, 48000, ceiling, max_stages=1)[1] is None
 
 
 def test_stage_notch_low_cut_and_strength(tmp_path):
